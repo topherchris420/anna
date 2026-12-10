@@ -8,6 +8,12 @@ Anna is part of [Vers3Dynamics](https://vers3dynamics.com)'s R.A.I.N. (Recursive
 
 [Architecture and backend options](docs/ARCHITECTURE.md) · [CC0-1.0](LICENSE) · Python 3.10+
 
+### Watch *The Wandering Footnote*
+
+[![Play The Wandering Footnote, a paper detective story showing Anna checking a citation](docs/film/poster.jpg)](https://raw.githubusercontent.com/topherchris420/anna/main/docs/film/Anna-The-Wandering-Footnote.mp4)
+
+[Watch the 38-second film](https://raw.githubusercontent.com/topherchris420/anna/main/docs/film/Anna-The-Wandering-Footnote.mp4) · See Anna trace a quotation to its source and flag a citation that points to the wrong document.
+
 ![The Anna workbench answering "safe control with control barrier functions" from 312 real arXiv records: topic facets in the Workspace Explorer, a source report quoting the exact matching sentences with numbered citations, and ranked papers with their matched terms highlighted](docs/screenshot.png)
 
 ## How it works, in 1 min
