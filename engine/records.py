@@ -31,7 +31,7 @@ import hashlib
 import math
 import re
 from decimal import Decimal
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 RECORD_SCHEMA = "anna-research-record/v1"
 
@@ -217,23 +217,26 @@ def unwrap_packet(payload: Any) -> Tuple[Dict[str, Any], Optional[str]]:
     )
 
 
-def iter_excerpts(record: Dict[str, Any]) -> List[Tuple[Any, Any]]:
-    """``(citation_number, excerpt)`` pairs in record order; tolerant of
-    missing or malformed sections (they simply contribute nothing)."""
+def _citation_excerpts(record: Dict[str, Any]) -> Iterator[Tuple[dict, Any]]:
     summary = record.get("summary") if isinstance(record, dict) else None
     citations = summary.get("citations") if isinstance(summary, dict) else None
-    pairs: List[Tuple[Any, Any]] = []
     for citation in citations if isinstance(citations, list) else []:
         if not isinstance(citation, dict):
             continue
         excerpts = citation.get("excerpts")
         for excerpt in excerpts if isinstance(excerpts, list) else []:
-            pairs.append((citation.get("n"), excerpt))
-    return pairs
+            yield citation, excerpt
+
+
+def iter_excerpts(record: Dict[str, Any]) -> List[Tuple[Any, Any]]:
+    """Return (citation number, excerpt) pairs in record order."""
+    return [
+        (cite.get("n"), excerpt) for cite, excerpt in _citation_excerpts(record)
+    ]
 
 
 def count_excerpts(record: Dict[str, Any]) -> int:
-    return len(iter_excerpts(record))
+    return sum(1 for _ in _citation_excerpts(record))
 
 
 # --------------------------------------------------------------------------- #
@@ -271,7 +274,7 @@ def _field_text(document: Any, field: str) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
-def _excerpt_problem(excerpt: Any) -> Optional[str]:
+def _excerpt_problem(excerpt: Any, parent: Optional[dict]) -> Optional[str]:
     """Why an excerpt cannot be checked at all, or ``None`` when it can."""
     if not isinstance(excerpt, dict):
         return "excerpt must be an object"
@@ -280,6 +283,8 @@ def _excerpt_problem(excerpt: Any) -> Optional[str]:
         or not excerpt["document_id"].strip()
     ):
         return "document_id must be a nonempty string"
+    if parent is not None and excerpt["document_id"] != parent.get("id"):
+        return "document_id must match the parent citation's id"
     if excerpt.get("field") not in EXCERPT_FIELDS:
         return "field must be one of " + ", ".join(EXCERPT_FIELDS)
     if not isinstance(excerpt.get("quote"), str) or not excerpt["quote"]:
@@ -293,6 +298,13 @@ def _excerpt_problem(excerpt: Any) -> Optional[str]:
             return f"{name} must be an integer"
     if start < 0 or end <= start:
         return "offsets must satisfy 0 <= start < end"
+    quote = excerpt["quote"]
+    width = (
+        len(quote.encode("utf-16-le", "surrogatepass")) // 2
+        if unit == "utf-16" else len(quote)
+    )
+    if end - start != width:
+        return "offset span must equal the quote length in the declared offset unit"
     return None
 
 
@@ -304,6 +316,15 @@ def verify_excerpt(
     ``document`` is a :class:`~engine.documents.Document`, a plain mapping
     with the same field names, or ``None`` when the index no longer has it.
     """
+    return _verify_excerpt(excerpt, lambda _: document, citation)
+
+
+def _verify_excerpt(
+    excerpt: Any,
+    get_document: Callable[[str], Any],
+    citation: Any,
+    parent: Optional[dict] = None,
+) -> Dict[str, Any]:
     report: Dict[str, Any] = {"citation": citation}
     if isinstance(excerpt, dict):
         for key in ("document_id", "field", "start", "end"):
@@ -311,10 +332,11 @@ def verify_excerpt(
         report["offset_unit"] = excerpt.get(
             "offset_unit", "unicode-code-points"
         )
-    problem = _excerpt_problem(excerpt)
+    problem = _excerpt_problem(excerpt, parent)
     if problem is not None:
         report.update(status=STATUS_INVALID, detail=problem)
         return report
+    document = get_document(excerpt["document_id"])
     if document is None:
         report["status"] = STATUS_MISSING_DOCUMENT
         return report
@@ -347,16 +369,16 @@ def verify_excerpts(
     "the index does not have this document" from "the index is down".
     """
     cache: Dict[str, Any] = {}
-    reports: List[Dict[str, Any]] = []
-    for citation, excerpt in iter_excerpts(record):
-        document = None
-        if _excerpt_problem(excerpt) is None:
-            doc_id = excerpt["document_id"]
-            if doc_id not in cache:
-                cache[doc_id] = get_document(doc_id)
-            document = cache[doc_id]
-        reports.append(verify_excerpt(excerpt, document, citation=citation))
-    return reports
+
+    def cached_document(doc_id: str) -> Any:
+        if doc_id not in cache:
+            cache[doc_id] = get_document(doc_id)
+        return cache[doc_id]
+
+    return [
+        _verify_excerpt(excerpt, cached_document, cite.get("n"), cite)
+        for cite, excerpt in _citation_excerpts(record)
+    ]
 
 
 def count_statuses(reports: List[Dict[str, Any]]) -> Dict[str, int]:

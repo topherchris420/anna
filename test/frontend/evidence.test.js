@@ -187,7 +187,8 @@ test("excerpt statuses follow the engine contract in both offset units", () => {
   const stale = evidence.verifyExcerpt(Object.assign({}, base, { offset_unit: "unicode-code-points" }), doc);
   assert.equal(stale.status, "relocated");
   assert.equal(stale.found_at, 11);
-  assert.equal(evidence.verifyExcerpt(Object.assign({}, base, { quote: "ring buffers" }), doc).status, "drifted");
+  const missing = "ring buffers";
+  assert.equal(evidence.verifyExcerpt(Object.assign({}, base, { quote: missing, end: base.start + missing.length }), doc).status, "drifted");
   assert.equal(evidence.verifyExcerpt(base, null).status, "missing-document");
   assert.equal(evidence.verifyExcerpt(Object.assign({}, base, { field: "title" }), doc).status, "missing-field");
   for (const bad of [{ field: "embedding" }, { start: 1.5 }, { end: 0 }, { start: -1 }, { offset_unit: "bytes" }, { quote: "" }, { document_id: " " }]) {
@@ -219,6 +220,25 @@ test("verifyExcerpts fetches each document once and keeps record order", () => {
   const reports = evidence.verifyExcerpts(saved, (id) => { lookups.push(id); return byId.get(id) || null; });
   assert.deepEqual(reports.map((r) => r.status), ["verified", "verified"]);
   assert.equal(lookups.length, 1);
+});
+
+test("a matching fingerprint cannot validate a wrong source or an impossible quote range", async () => {
+  for (const change of [
+    (citation) => { citation.id = "a different paper"; },
+    (citation) => { delete citation.id; },
+    (citation) => { citation.excerpts[0].end += 1; },
+  ]) {
+    const saved = record();
+    const citation = saved.summary.citations[0];
+    saved.summary.citations = [citation];
+    citation.excerpts = [citation.excerpts[0]];
+    change(citation);
+    const packet = await evidence.packet(saved, webcrypto);
+    const report = await evidence.verifyRecord(packet, () => assert.fail("unexpected document lookup"), { cryptoApi: webcrypto });
+    assert.equal(report.fingerprint.matches, true);
+    assert.equal(report.counts["invalid-excerpt"], 1);
+    assert.equal(report.ok, false);
+  }
 });
 
 test("malformed payloads are rejected before any lookup", () => {

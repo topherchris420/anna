@@ -173,7 +173,7 @@ class TestBrowserParity:
         assert records.fingerprint(PARITY_FIXTURE) == browser["fingerprint"]
 
     def test_excerpt_statuses_agree_with_evidence_js(self):
-        # One record, six excerpts covering every status, checked by both
+        # One record covering every status, checked by both
         # implementations against the same plain-object documents.
         doc = _doc()
         documents = {
@@ -202,11 +202,35 @@ class TestBrowserParity:
                 "quote": BODY_QUOTE,
             },
             {**_abstract_excerpt(doc), "quote": "ring buffers", "end": 12},
-            {**_abstract_excerpt(doc), "document_id": "arxiv:gone"},
             {**_abstract_excerpt(doc), "field": "title"},
             {**_abstract_excerpt(doc), "offset_unit": "bytes"},
         ]
         record = _record(doc, *excerpts)
+        citations = record["summary"]["citations"]
+        citations.append({
+            "n": 2,
+            "id": "arxiv:gone",
+            "excerpts": [{**_abstract_excerpt(doc), "document_id": "arxiv:gone"}],
+        })
+        # The quote exists verbatim in doc, but this citation names another paper.
+        citations.append({"n": 3, "id": "other", "excerpts": [_abstract_excerpt(doc)]})
+        # A quote still cannot be attributed if the citation omits its source.
+        citations.append({"n": 4, "excerpts": [_abstract_excerpt(doc)]})
+        # The whole field ends at EOF and includes one astral character.
+        widths = {"unicode-code-points": len(doc.body), "utf-16": len(doc.body) + 1}
+        for unit, end in widths.items():
+            excerpt = dict(
+                _abstract_excerpt(doc), field="body", offset_unit=unit, quote=doc.body
+            )
+            citations.append({
+                "n": len(citations) + 1,
+                "id": doc.id,
+                "excerpts": [
+                    dict(excerpt, end=end),
+                    dict(excerpt, end=end + 1),
+                    dict(excerpt, end=end - 1),
+                ],
+            })
         script = NODE_SCRIPT.replace(
             "canonical: evidence.canonical(value),",
             "reports: evidence.verifyExcerpts(value.record, (id) => "
@@ -229,9 +253,13 @@ class TestBrowserParity:
             "verified",
             "relocated",
             "drifted",
-            "missing-document",
             "missing-field",
             "invalid-excerpt",
+            "missing-document",
+            "invalid-excerpt",
+            "invalid-excerpt",
+            "verified", "invalid-excerpt", "invalid-excerpt",
+            "verified", "invalid-excerpt", "invalid-excerpt",
         ]
         assert browser == json.loads(json.dumps(python))
 
@@ -590,6 +618,17 @@ class TestVerifyRecordCommand:
         )
         assert result.exit_code == 1
         assert "MISMATCH" in result.output
+
+    def test_matching_fingerprint_cannot_certify_a_wrong_source(self, tmp_path):
+        doc = _doc()
+        record = _record(doc, _abstract_excerpt(doc))
+        record["summary"]["citations"][0]["id"] = "another-paper"
+        path = self._write(tmp_path, _packet(record))
+        result = self._runner().invoke(args=["engine", "verify-record", path])
+        assert result.exit_code == 1, result.output
+        assert "MATCH" in result.output
+        assert "invalid-excerpt" in result.output
+        assert "parent citation" in result.output
 
     def test_live_check_reads_documents_from_the_index(
         self, tmp_path, monkeypatch

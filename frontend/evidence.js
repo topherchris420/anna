@@ -213,7 +213,7 @@
     citations.forEach(function (citation) {
       if (!citation || typeof citation !== "object") return;
       (Array.isArray(citation.excerpts) ? citation.excerpts : []).forEach(function (excerpt) {
-        pairs.push({ citation: citation.n, excerpt: excerpt });
+        pairs.push({ citation: citation, excerpt: excerpt });
       });
     });
     return pairs;
@@ -229,28 +229,35 @@
     if (index < 0) return null;
     return unit === "utf-16" ? index : Array.from(text.slice(0, index)).length;
   }
-  function excerptProblem(excerpt) {
+  function excerptProblem(excerpt, parent) {
     if (!excerpt || typeof excerpt !== "object") return "excerpt must be an object";
     if (typeof excerpt.document_id !== "string" || !excerpt.document_id.trim()) return "document_id must be a nonempty string";
+    if (parent && excerpt.document_id !== parent.id) return "document_id must match the parent citation's id";
     if (EXCERPT_FIELDS.indexOf(excerpt.field) < 0) return "field must be one of " + EXCERPT_FIELDS.join(", ");
     if (typeof excerpt.quote !== "string" || !excerpt.quote) return "quote must be a nonempty string";
-    var unit = excerpt.offset_unit == null ? "unicode-code-points" : excerpt.offset_unit;
+    var unit = excerpt.offset_unit === undefined ? "unicode-code-points" : excerpt.offset_unit;
     if (OFFSET_UNITS.indexOf(unit) < 0) return "offset_unit must be one of " + OFFSET_UNITS.join(", ");
     if (!isInt(excerpt.start)) return "start must be an integer";
     if (!isInt(excerpt.end)) return "end must be an integer";
     if (excerpt.start < 0 || excerpt.end <= excerpt.start) return "offsets must satisfy 0 <= start < end";
+    var width = unit === "utf-16" ? excerpt.quote.length : Array.from(excerpt.quote).length;
+    if (excerpt.end - excerpt.start !== width) return "offset span must equal the quote length in the declared offset unit";
     return null;
   }
   function verifyExcerpt(excerpt, doc, citation) {
+    return checkExcerpt(excerpt, function () { return doc; }, citation);
+  }
+  function checkExcerpt(excerpt, getDocument, citation, parent) {
     var report = { citation: citation == null ? null : citation };
     if (excerpt && typeof excerpt === "object") {
       ["document_id", "field", "start", "end"].forEach(function (key) {
         report[key] = key in excerpt ? excerpt[key] : null;
       });
-      report.offset_unit = excerpt.offset_unit == null ? "unicode-code-points" : excerpt.offset_unit;
+      report.offset_unit = excerpt.offset_unit === undefined ? "unicode-code-points" : excerpt.offset_unit;
     }
-    var problem = excerptProblem(excerpt);
+    var problem = excerptProblem(excerpt, parent);
     if (problem) { report.status = "invalid-excerpt"; report.detail = problem; return report; }
+    var doc = getDocument(excerpt.document_id);
     if (doc == null) { report.status = "missing-document"; return report; }
     var text = doc[excerpt.field];
     if (typeof text !== "string") { report.status = "missing-field"; return report; }
@@ -265,14 +272,12 @@
   /* getDocument(id) returns the current document (plain object) or null. */
   function verifyExcerpts(record, getDocument) {
     var cache = new Map();
+    function cachedDocument(id) {
+      if (!cache.has(id)) cache.set(id, getDocument(id));
+      return cache.get(id);
+    }
     return iterExcerpts(record).map(function (pair) {
-      var doc = null;
-      if (!excerptProblem(pair.excerpt)) {
-        var id = pair.excerpt.document_id;
-        if (!cache.has(id)) cache.set(id, getDocument(id));
-        doc = cache.get(id);
-      }
-      return verifyExcerpt(pair.excerpt, doc, pair.citation);
+      return checkExcerpt(pair.excerpt, cachedDocument, pair.citation.n, pair.citation);
     });
   }
   function countStatuses(reports) {

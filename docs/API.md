@@ -219,7 +219,7 @@ honouring the record's own `offset_unit`:
 | `drifted` | The document and field exist but the quote is gone. |
 | `missing-document` | The index no longer has this document id. |
 | `missing-field` | The document has no such text field. |
-| `invalid-excerpt` | The excerpt is malformed (`detail` says how); nothing was looked up. |
+| `invalid-excerpt` | The excerpt failed validation before lookup. `detail` identifies the problem, such as a document ID that differs from the citation's ID or a span whose length differs from the quote in its declared offset unit. |
 
 `ok` is true only when the fingerprint is not contradicted and every excerpt is
 `verified`. A failed check is still a `200`; malformed input is `400`, a body

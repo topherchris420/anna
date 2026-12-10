@@ -140,6 +140,31 @@ class TestValidation:
 
 
 class TestVerification:
+    @pytest.mark.parametrize("error", ["wrong-source", "overlong-span"])
+    def test_inconsistent_record_fails_before_index_lookup(
+        self, error, monkeypatch
+    ):
+        record = _record()
+        citation = record["summary"]["citations"][0]
+        if error == "wrong-source":
+            citation["id"] = "another-paper"
+        else:
+            citation["excerpts"][0]["end"] += 1
+
+        def forbidden(doc_id):
+            pytest.fail(f"invalid excerpt triggered lookup of {doc_id}")
+
+        monkeypatch.setattr(views.backend, "get_document", forbidden)
+        app = _app()
+        response = app.test_client().post(
+            "/api/v1/evidence/verify", json=_packet(record)
+        )
+        assert response.status_code == 200
+        report = response.get_json()
+        assert report["fingerprint"]["matches"] is True
+        assert report["excerpts"][0]["status"] == "invalid-excerpt"
+        assert report["ok"] is False
+
     def test_intact_record_verifies_against_the_live_index(self, live):
         app = _app()
         response = app.test_client().post(

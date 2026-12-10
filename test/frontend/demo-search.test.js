@@ -174,7 +174,9 @@ test("the demo provider verifies records against the bundled corpus and names it
   assert.deepEqual(report.checked_against, { backend: "bundled", index: "demo-corpus" });
   // A Live record cites documents the bundled corpus does not have: say so,
   // rather than pretend the passage vanished.
-  packet.record.summary.citations[0].excerpts[0].document_id = "arxiv:not-bundled";
+  const foreignCitation = packet.record.summary.citations[0];
+  foreignCitation.id = "arxiv:not-bundled";
+  for (const excerpt of foreignCitation.excerpts) excerpt.document_id = foreignCitation.id;
   packet.content_sha256 = await evidence.fingerprint(packet.record, webcrypto);
   const foreign = await demo.verify(corpus, packet);
   assert.equal(foreign.excerpts[0].status, "missing-document");
