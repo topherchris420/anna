@@ -144,7 +144,7 @@ records) and reported as one of:
 | `drifted` | The document and field exist, but the quote is gone. |
 | `missing-document` | The index no longer has the document. |
 | `missing-field` | The document has no such text field. |
-| `invalid-excerpt` | The excerpt is malformed and was not looked up. |
+| `invalid-excerpt` | The excerpt fails validation before lookup. Its document ID must match the enclosing citation's ID, and its span (`end - start`) must equal the quote length in the declared offset unit. |
 
 `ok` requires an uncontradicted fingerprint and every excerpt `verified`. That
 establishes the record is unchanged since export and its quotations still exist
