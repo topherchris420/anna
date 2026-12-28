@@ -216,3 +216,9 @@ test("demo year bounds exclude undated documents, as the backends do", () => {
   assert.equal(demo.search(corpus, request("", { filters: { year_to: "2020" } })).total, 0);
   assert.equal(demo.search(corpus, request("")).total, 3);
 });
+
+test("a browse without a query lists the newest documents first", () => {
+  const dates = demo.search(corpus, request("")).hits.map((hit) => String(hit.document.published || ""));
+  assert.equal(dates.length, corpus.length);
+  assert.deepEqual(dates, dates.slice().sort().reverse());
+});

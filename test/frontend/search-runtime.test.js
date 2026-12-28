@@ -690,3 +690,43 @@ test("search parameters carry year bounds", () => {
   assert.deepEqual(params.getAll("source"), ["arxiv"]);
   assert.equal(runtimeApi.toSearchParams({ q: "x", filters: { year_from: "abc" } }).get("year_from"), null);
 });
+
+test("documents: several records arrive in order, a few at a time, and a missing one is named", async () => {
+  var active = 0;
+  var most = 0;
+  const runtime = fastRuntime(provider({
+    document: async (id) => {
+      active += 1;
+      most = Math.max(most, active);
+      await tick(id === "d0" ? 15 : 2); // the first asked for is the last to answer
+      active -= 1;
+      if (id === "d3") throw new runtimeApi.ProviderError("http-client", "not found", 404);
+      return { id };
+    },
+  }));
+  await runtime.start();
+  const ids = ["d0", "d1", "d2", "d3", "d4", "d5", "d6"];
+  const result = await runtime.documents(ids);
+  assert.deepEqual(result.documents.map((d) => d.id), ["d0", "d1", "d2", "d4", "d5", "d6"]);
+  assert.deepEqual(result.missing, ["d3"]);
+  assert.equal(most, 4);
+  assert.deepEqual(await runtime.documents([]), { documents: [], missing: [] });
+  runtime.stop();
+});
+
+test("documents: an outage fails the read instead of shortening the list", async () => {
+  const runtime = fastRuntime(provider({
+    document: (id) => (id === "d1" ? down("unavailable")() : Promise.resolve({ id })),
+  }));
+  await runtime.start();
+  await assert.rejects(runtime.documents(["d0", "d1", "d2"]), { code: "unavailable" });
+  runtime.stop();
+});
+
+test("browse: readers with their own slot do not cancel each other", async () => {
+  const runtime = fastRuntime(provider({ search: async (r) => { await tick(5); return { query: r.q, hits: [] }; } }));
+  await runtime.start();
+  const both = await Promise.all([runtime.browse({ q: "" }, "home"), runtime.browse({ q: "" })]);
+  assert.equal(both.length, 2);
+  runtime.stop();
+});

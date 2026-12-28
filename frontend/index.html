@@ -46,13 +46,14 @@
                placeholder="Search papers, standards, source code, datasheets…">
         <button type="submit" id="search-btn" class="btn btn-default">Search</button>
       </form>
+      <button type="button" id="filters-btn" class="btn" aria-expanded="false" aria-controls="tree">Filters</button>
       <label class="tb-label" for="mode">Retrieval:</label>
       <select id="mode" class="combo" title="Retrieval algorithm">
         <option value="hybrid">Hybrid (BM25 + Vector)</option>
         <option value="bm25">Lexical (BM25)</option>
         <option value="semantic">Semantic (Vector)</option>
       </select>
-      <button type="button" id="toolbar-live-btn" class="btn" style="margin-left:8px;" aria-label="Switch between Anna's research backend (Live) and Demo Mode">Switch to Demo</button>
+      <button type="button" id="toolbar-live-btn" class="btn" aria-label="Switch between Anna's research backend (Live) and Demo Mode">Switch to Demo</button>
     </div>
 
     <!-- Main split -->
@@ -62,7 +63,9 @@
         <div class="tree" id="tree"></div>
       </aside>
 
-      <div class="splitter" aria-hidden="true"></div>
+      <div class="splitter" id="splitter" role="separator" tabindex="0" aria-orientation="vertical"
+           aria-label="Workspace Explorer width" aria-controls="tree" aria-valuemin="180" aria-valuemax="480" aria-valuenow="260"
+           title="Drag to resize, double-click to reset"></div>
 
       <main class="pane content">
         <div class="pane-title">Search Results <span class="muted" id="pane-count"></span></div>
@@ -73,11 +76,12 @@
           <section id="research-tools" class="research-tools" aria-label="Research record" hidden>
             <div><strong>Research record</strong><span id="retrieval-status" class="retrieval-status"></span></div>
             <div class="research-actions">
-              <button id="export-markdown" type="button" class="btn" disabled>Save report .md</button>
-              <button id="export-json" type="button" class="btn" disabled>Save evidence .json</button>
-              <button id="export-bibtex" type="button" class="btn" disabled title="BibTeX for every document on this page">Save references .bib</button>
+              <button id="export-markdown" type="button" class="btn" disabled><span class="wide-only">Save </span>report .md</button>
+              <button id="export-json" type="button" class="btn" disabled><span class="wide-only">Save </span>evidence .json</button>
+              <button id="export-bibtex" type="button" class="btn" disabled title="BibTeX for every document on this page"><span class="wide-only">Save </span>references .bib</button>
             </div>
           </section>
+          <div id="print-header"></div>
           <div id="summary" class="result-window" hidden></div>
           <div id="results" tabindex="-1"></div>
           <div id="pager" class="pager"></div>
@@ -127,6 +131,7 @@
   <script src="evidence.js"></script>
   <script src="demo-search.js"></script>
   <script src="search-runtime.js"></script>
+  <script src="topics.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

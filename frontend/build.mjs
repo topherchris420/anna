@@ -19,6 +19,7 @@ export const STATIC_ASSETS = Object.freeze([
   "demo-search.js",
   "evidence.js",
   "search-runtime.js",
+  "topics.js",
   "favicon.svg",
 ]);
 
