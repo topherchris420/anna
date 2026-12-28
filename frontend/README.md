@@ -30,6 +30,24 @@ Live outage is reported as an outage, not disguised as an empty result.
 health check (time, latency, error), mixed-content problems, and what the
 backend reports about its index and vectors, with a copyable report.
 
+## Finding your way
+
+- **Search or browse** — type a question, or pick a category, source, topic,
+  language or year in the Workspace Explorer without typing anything: that
+  lists every matching document, newest first. A browse asks no question, so
+  it has no relevance score and no source report; its references still save.
+- **Back and Forward** step through searches, filters and pages, and each has
+  its own address and tab title. Back closes an open dialog first.
+- **Topics read as names** — *Robotics*, not `cs.RO`. The code is in the
+  tooltip, and shown beside a name that two arXiv archives share. Filters,
+  addresses, exports and citations keep the code.
+- **The source report** opens at a fixed, short height, so results never move
+  when it arrives; **Show full report** opens the rest.
+- **Print** (or save as PDF) gives every result on the page with its address,
+  and the whole source report; with a dialog open, it prints the dialog.
+- **The divider** beside the explorer drags, answers the arrow keys, and is
+  remembered in this browser. Double-click resets it.
+
 ## What you can do with a result
 
 - **Details** — the full indexed record (abstract, indexed text, identifiers) and
@@ -39,7 +57,9 @@ backend reports about its index and vectors, with a copyable report.
 - **☆ Save** — keep it in a collection (`/api/v1/collections`). Collections live on
   the backend under this browser's workspace key — a random id, as there are no
   accounts. **Edit ▸ Workspace Key…** shows it so it can be opened in another
-  browser; anyone with the key can change that workspace's collections.
+  browser; anyone with the key can change that workspace's collections. Open a
+  collection and **Save references .bib** for one bibliography of everything in
+  it; a document that has left the index cannot be cited, and is named.
 - **Cite** — the Details dialog ends with the document's BibTeX entry and a
   one-line reference, each with a Copy button, in Live and Demo Mode alike
   (`citations.js` is the byte-exact twin of `engine/citations.py`, so the
@@ -68,6 +88,7 @@ The whole workbench is operable without a mouse.
 | <kbd>←</kbd> <kbd>→</kbd> | Move along the menu bar. |
 | <kbd>↓</kbd> / <kbd>Enter</kbd> | Open the focused menu and enter it; <kbd>↑</kbd> <kbd>↓</kbd> move within it. |
 | <kbd>Esc</kbd> | Close the open menu or dialog, returning focus where it came from. |
+| <kbd>←</kbd> <kbd>→</kbd> on the divider | Resize the Workspace Explorer; <kbd>Home</kbd> and <kbd>End</kbd> go to its narrowest and widest. |
 
 Facet toggles in the Workspace Explorer are buttons carrying `aria-pressed`,
 so their state is announced rather than implied by colour. Applied filters also
@@ -75,7 +96,13 @@ appear as removable chips above the results. A modal dialog traps <kbd>Tab</kbd>
 and restores focus to whatever opened it. Result counts and runtime state
 changes are announced through separate polite live regions, so neither
 overwrites the other, and the results region reports `aria-busy` while a search
-is in flight. Below 620px the two-pane layout collapses to a single column.
+is in flight. Redrawing the page never drops focus: a pressed filter or button
+keeps it, and a new page of results takes it.
+
+No text is smaller than 12px and no control lower than 24px, or 40px on touch
+screens (the main title bar's buttons aside). Below 620px the layout is a single column with the results first; the
+Workspace Explorer opens from the **Filters** button, which counts what is
+applied.
 
 ## Files
 
@@ -85,6 +112,7 @@ is in flight. Below 620px the two-pane layout collapses to a single column.
 | `styles.css` | Styles (same design system as the server UI) |
 | `app.js` | Search, facets, details, comparison, collections, evidence inspection, exports, record verification, diagnostics |
 | `search-runtime.js` | The API client and runtime state: health probing, waking/unavailable/demo states, queuing, cancellation, recovery |
+| `topics.js` | arXiv's own names for its 155 subject codes |
 | `demo-search.js` | Demo Mode provider: lexical search, details, related and comparison over the bundled corpus |
 | `demo-corpus.js` | The three frozen offline sample records (same as `flask engine demo`) |
 | `citations.js` | BibTeX entries and plain-text references for any document (twin of `engine/citations.py`) |

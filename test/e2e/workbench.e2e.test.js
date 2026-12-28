@@ -545,6 +545,23 @@ describe("Anna workbench, end to end", () => {
     await context.close();
   });
 
+  test("history: Back closes an open dialog and leaves the search underneath", async () => {
+    const { page, context, errors } = await openPage({ q: "library genesis" });
+    await waitForSearchSettled(page);
+    await search(page, "circular buffer dma");
+    await page.click('#results [data-hit-action="details"]');
+    await page.waitForSelector("#doc-title");
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector("#dialog-overlay").hidden);
+    await page.waitForFunction(() => /dma/.test(location.search));
+    assert.equal(await page.inputValue("#q"), "circular buffer dma");
+    assert.match(await page.title(), /^circular buffer dma/);
+    await page.goBack();
+    await page.waitForFunction(() => /^library genesis/.test(document.title));
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
   test("browse: a category works without a query, and from a shared link", async () => {
     const { page, context, errors, api } = await openPage();
     await waitForBadge(page, "LIVE");
@@ -668,17 +685,48 @@ describe("Anna workbench, end to end", () => {
     await context.close();
   });
 
-  test("readability: no text under 12px, no control under 24px high", async () => {
-    const small = (page) => page.evaluate(() => {
+  test("tablets and small windows: no control is cut off, and an unavailable one looks it", async () => {
+    for (const options of [
+      { viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true },
+      { viewport: { width: 640, height: 700 } },
+      { viewport: { width: 1024, height: 700 } },
+    ]) {
+      const context = await browser.newContext(options);
+      const { page, errors } = await openPage({ context, q: "dma" });
+      await page.waitForSelector('[data-hit-action="details"]');
+      const cut = await page.evaluate(() => Array.from(document.querySelectorAll(
+        ".toolbar button, .toolbar input, .toolbar select, .research-tools button"
+      )).filter((node) => node.offsetWidth).filter((node) => {
+        const box = node.getBoundingClientRect();
+        const frame = node.closest(".toolbar, .research-tools").getBoundingClientRect();
+        return box.left < frame.left || box.right > frame.right + 1 || box.right > innerWidth || box.bottom > frame.bottom + 1;
+      }).map((node) => node.textContent || node.id));
+      assert.deepEqual(cut, [], options.viewport.width + "px");
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    const { context, page } = await openPage({ extra: { kind: "library" } });
+    await page.waitForSelector('[data-hit-action="details"]');
+    const ink = (id) => page.locator(id).evaluate((node) => getComputedStyle(node).color);
+    assert.equal(await page.locator("#export-markdown").isDisabled(), true);
+    assert.notEqual(await ink("#export-markdown"), await ink("#export-bibtex"));
+    await context.close();
+  });
+
+  test("readability: no text under 12px, no control under 24px high, or 40px under a finger", async () => {
+    const small = (page, least) => page.evaluate((least) => {
       const shown = (node) => { const r = node.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
       const text = [...document.querySelectorAll("body *")].filter((node) => shown(node) &&
         [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()) &&
         parseFloat(getComputedStyle(node).fontSize) < 12);
       // Links inside a sentence are exempt (WCAG 2.5.8); everything else is not.
       const controls = [...document.querySelectorAll("button, select, input, summary, a.link, .menu")].filter((node) =>
-        shown(node) && !node.closest(".spelling-notice, .runtime-notice, .ans-text") && node.getBoundingClientRect().height < 24);
+        shown(node) && !node.closest(".spelling-notice, .runtime-notice, .ans-text") &&
+        // A title is as tall as its own words, and the main window's title
+        // bar is decoration: under a finger, neither has to reach 40px.
+        !(least > 24 && node.closest(".rw-heading, .app-window > .titlebar")) && node.getBoundingClientRect().height < least);
       return text.concat(controls).map((node) => node.tagName + "." + node.className + " " + node.textContent.trim().slice(0, 30));
-    });
+    }, least || 24);
     const { page, context, errors } = await openPage({ q: "circular buffer dma" });
     await waitForBadge(page, "LIVE");
     await waitForSearchSettled(page);
@@ -690,6 +738,13 @@ describe("Anna workbench, end to end", () => {
     assert.deepEqual(await small(page), []);
     assert.deepEqual(errors, []);
     await context.close();
+
+    const touch = await browser.newContext({ viewport: { width: 390, height: 740 }, isMobile: true, hasTouch: true });
+    const phone = (await openPage({ context: touch, q: "circular buffer dma" })).page;
+    await phone.tap('#results [data-hit-action="details"]');
+    await phone.waitForSelector("#dialog-body .detail-table");
+    assert.deepEqual(await small(phone, 40), []);
+    await touch.close();
   });
 
   test("print: every result on the page, or the open dialog, without the window around it", async () => {

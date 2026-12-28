@@ -189,7 +189,7 @@ body {
 
 /* Toolbar / search -------------------------------------------------------- */
 .toolbar {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin-top: 2px; padding: 3px 4px;
   box-shadow:
     inset -1px -1px 0 var(--win-shadow-dark),
@@ -197,7 +197,7 @@ body {
     inset -2px -2px 0 var(--win-shadow-light),
     inset  2px  2px 0 var(--win-face-light);
 }
-.toolbar-search { display: flex; align-items: center; gap: 6px; flex: 1; }
+.toolbar-search { display: flex; align-items: center; gap: 6px; flex: 1 1 360px; }
 .tb-label { color: var(--win-black); padding-left: 2px; }
 
 .field {
@@ -213,7 +213,7 @@ body {
     inset  2px  2px 0 var(--win-shadow-light);
   outline: none;
 }
-.toolbar-search .field { flex: 1; }
+.toolbar-search .field { flex: 1; min-width: 0; }
 .field:focus { outline: none; }
 
 .combo {
@@ -674,7 +674,7 @@ a.link:hover { color: var(--win-blue-light); }
 
 /* Evidence remains part of the desktop workbench, with readable source text. */
 .research-tools {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
   padding: 10px; margin-bottom: 8px; background: #e8efed; border: 1px solid #718b85;
 }
 .research-tools[hidden] { display: none; }
@@ -720,7 +720,7 @@ a.link:hover { color: var(--win-blue-light); }
    -------------------------------------------------------------------------- */
 .btn-small { padding: 1px 8px; min-width: 0; min-height: var(--control-h); font-size: 13px; }
 .btn-small:active { padding: 2px 7px 0 9px; }
-.btn[aria-disabled="true"] { color: var(--win-shadow-light); }
+.btn:disabled, .btn[aria-disabled="true"] { color: var(--win-shadow-light); text-shadow: 1px 1px 0 var(--win-highlight); }
 .rw-actions { flex-wrap: wrap; align-items: center; row-gap: 6px; }
 .compare-tray .tray-hint { color: var(--win-shadow-dark); padding: 0 4px; }
 .compare-tray #compare-run { margin-left: auto; }
@@ -774,13 +774,16 @@ body.explorer-hidden .splitter { display: none; }
    Touch screens: controls a finger can hit
    -------------------------------------------------------------------------- */
 @media (pointer: coarse), (max-width: 620px) {
-  :root { --control-h: 40px; --menu-h: 40px; }
+  :root { --control-h: 40px; --menu-h: 44px; }
+  .dialog .titlebar { height: 44px; }
+  .dialog .tb-btn { width: 40px; height: 40px; }
   .btn, .combo, .field, .example { min-height: 40px; }
   /* iPhones zoom the page in when a smaller field takes focus. */
   .field, .combo { font-size: 16px; }
   .menu { padding: 0 12px; }
   .year-field { width: 64px; }
-  .retrieval-detail summary { padding: 10px 0; }
+  .menu { min-height: 40px; }
+  .retrieval-detail summary, .evidence-source summary { padding: 12px 8px; }
 }
 
 /* --------------------------------------------------------------------------
@@ -788,6 +791,10 @@ body.explorer-hidden .splitter { display: none; }
    keeps its own scroll so the results are never pushed off the bottom.
    -------------------------------------------------------------------------- */
 #filters-btn { display: none; }
+@media (max-width: 900px) {
+  .toolbar-search { flex: 1 0 100%; }
+  .toolbar .combo { flex: 1; min-width: 0; }
+}
 @supports (height: 100dvh) {
   html, body { height: 100dvh; } /* not under the browser's own toolbar */
 }
@@ -798,9 +805,6 @@ body.explorer-hidden .splitter { display: none; }
   .wide-only, .toolbar .tb-label { display: none; }
   .sidebar { display: none; width: auto; max-height: 45vh; }
   body.filters-open .sidebar { display: flex; }
-  .toolbar { flex-wrap: wrap; }
-  .toolbar-search { flex: 1 0 100%; }
-  .toolbar-search .field { min-width: 0; }
   #filters-btn { display: inline-block; flex: none; }
   #filters-btn[aria-expanded="true"] {
     box-shadow:
@@ -809,7 +813,6 @@ body.explorer-hidden .splitter { display: none; }
       inset  2px  2px 0 var(--win-shadow-light),
       inset -2px -2px 0 var(--win-face-light);
   }
-  .toolbar .combo { flex: 1; min-width: 0; }
   .menubar { overflow-x: auto; }
   .research-tools { padding: 6px; }
   .research-actions .btn { min-width: 0; padding: 4px 6px; white-space: nowrap; }

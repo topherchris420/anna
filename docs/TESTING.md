@@ -64,6 +64,17 @@ before proposing it: `./run flask engine evaluate --load-corpus --index anna_eva
 | spelling | A misspelled word ("circluar buffer") is searched corrected and the notice says so with the corrected word marked; **Search instead for** re-runs exactly what was typed (`spell=0` on the request and in the URL); a new query is corrected again. |
 | accessibility | axe-core finds no WCAG 2.0/2.1 A or AA violation — contrast, names, labels, link distinction — on the workbench (results, a spelling correction, the Details dialog) or any page the backend serves itself. Without axe-core installed the test is skipped locally, never in CI. |
 | phones | At 320 and 390 px, the workbench with results and every page the backend serves itself (home, search, a document, collections, about, compare) fit the screen: nothing scrolls sideways and the phone never zooms out to fit a wider layout. |
+| history | Back and Forward step through searches and pages with the tab title; Back closes an open dialog without losing the search. |
+| browse | A category lists its documents without a query, from the explorer and from a shared link, with no invented relevance or report. |
+| topics | arXiv codes read as names in the explorer, the filter chip and the results, and still filter by code. |
+| source report | The first result does not move by a pixel while the report loads, arrives or fails. |
+| phones: results come first | The first result is on the first screen, filters open on request, Details opens at its title. |
+| tablets and small windows | At 640, 768 and 1024 px no toolbar or export button is cut off; an unavailable one looks unavailable. |
+| readability | No text under 12 px and no control under 24 px high. |
+| print | Every result on the page prints, or the open dialog, without the window around it. |
+| divider | It drags, answers the arrow keys, and is remembered. |
+| keyboard | Filtering, comparing, paging and removing filters never drop focus to the top of the page. |
+| collections: a saved collection exports | One `.bib` for the collection, naming what has left the index. |
 
 Outages are simulated by request interception in the browser, so the backend is
 never stopped. Wait times are shortened through `window.ANNA_RUNTIME_TUNING`,
