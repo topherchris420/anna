@@ -977,9 +977,10 @@
     }
 
     /* A search that is not the user's search (counts for a dialog): its own
-       slot, so it never supersedes or is superseded by the results page. */
-    function browse(request) {
-      return run("browse", function (provider, signal) {
+       slot, so it never supersedes or is superseded by the results page.
+       ``slot`` keeps two such readers from cancelling each other. */
+    function browse(request, slot) {
+      return run(slot || "browse", function (provider, signal) {
         return provider.search(request, signal);
       });
     }
@@ -987,6 +988,41 @@
     function documentDetail(id) {
       return run("document", function (provider, signal) {
         return provider.document(id, signal);
+      });
+    }
+
+    /* Several full records, in the order asked for, at most four requests at
+       a time. A document the index no longer holds is reported in
+       ``missing``; any other failure fails the whole read, so a caller never
+       mistakes an outage for a shorter list. */
+    function documents(ids) {
+      var found = ids.map(function () { return null; });
+      var next = 0;
+      var failed = false;
+      function worker() {
+        if (failed || next >= ids.length) return Promise.resolve();
+        var index = next;
+        next += 1;
+        return run(null, function (provider, signal) {
+          return provider.document(ids[index], signal);
+        }).then(
+          function (doc) {
+            found[index] = doc;
+          },
+          function (error) {
+            if (error && error.status === 404) return;
+            failed = true;
+            throw error;
+          }
+        ).then(worker);
+      }
+      return Promise.all([worker(), worker(), worker(), worker()]).then(function () {
+        return {
+          documents: found.filter(Boolean),
+          missing: ids.filter(function (id, index) {
+            return !found[index];
+          }),
+        };
       });
     }
 
@@ -1060,6 +1096,7 @@
       sources: sources,
       verify: verify,
       document: documentDetail,
+      documents: documents,
       related: related,
       compare: compare,
       collections: function (owner) {

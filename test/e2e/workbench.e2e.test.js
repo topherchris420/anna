@@ -78,6 +78,7 @@ async function openPage(options) {
   options = options || {};
   const context = options.context || (await browser.newContext());
   const page = await context.newPage();
+  page.setDefaultTimeout(WAIT_MS); // a missing control fails in seconds, by name
   const errors = [];
   const api = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -494,5 +495,357 @@ describe("Anna workbench, end to end", () => {
       assert.deepEqual(errors, []);
       await context.close();
     }
+  });
+
+  /* ------------------------------------------------------------ usability */
+  const query = (page) => new URL(page.url()).searchParams;
+  const firstTop = (page) =>
+    page.$eval("#results .result-window", (node) => Math.round(node.getBoundingClientRect().top));
+  const reportSettled = (page) =>
+    page.waitForFunction(() => !/Selecting source evidence/.test(document.querySelector("#summary").textContent), null, { timeout: WAIT_MS });
+
+  test("history: Back and Forward step through searches, pages and the tab title", async () => {
+    const { page, context, errors } = await openPage();
+    await waitForBadge(page, "LIVE");
+    await search(page, "circular buffer dma");
+    assert.equal(await page.title(), "circular buffer dma · Anna");
+    await search(page, "library genesis");
+    await page.click('.tree-node:has-text("Shadow Libraries")');
+    await waitForSearchSettled(page);
+    assert.equal(query(page).get("kind"), "library");
+
+    const settledOn = (q, kind) => page.waitForFunction(([value, k]) => {
+      const p = new URL(location.href).searchParams;
+      return p.get("q") === value && p.get("kind") === k && document.querySelector("#q").value === (value || "") &&
+        !document.querySelector("#results").hasAttribute("aria-busy");
+    }, [q, kind], { timeout: WAIT_MS });
+    await page.goBack();
+    await settledOn("library genesis", null);
+    assert.equal(await page.$eval("#active-filters", (n) => n.hidden), true);
+    await page.goBack();
+    await settledOn("circular buffer dma", null);
+    assert.match(await text(page, "#results"), /ESP32 DMA and Circular Buffers/);
+    assert.equal(await page.title(), "circular buffer dma · Anna");
+
+    // Back with a dialog open closes the dialog and keeps the search.
+    await page.goForward();
+    await settledOn("library genesis", null);
+    await page.click('#results [data-hit-action="details"]');
+    await page.waitForSelector("#dialog-body .detail-table", { timeout: WAIT_MS });
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector("#dialog-overlay").hidden);
+    await settledOn("library genesis", null);
+    await page.goBack();
+    await settledOn("circular buffer dma", null);
+    // And the way in: the welcome page, not another site.
+    await page.goBack();
+    await page.waitForSelector("#results .welcome-body");
+    assert.match(await page.title(), /^Anna · R\.A\.I\.N\./);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("browse: a category works without a query, and from a shared link", async () => {
+    const { page, context, errors, api } = await openPage();
+    await waitForBadge(page, "LIVE");
+    // What there is to browse is on screen before anything is searched.
+    await page.waitForSelector('#tree .tree-node:has-text("shadowlibraries") .tn-count', { timeout: WAIT_MS });
+    await page.click('.tree-node:has-text("Shadow Libraries")');
+    await waitForSearchSettled(page);
+    const sources = await resultSources(page);
+    assert.ok(sources.length > 1 && sources.every((s) => s === "shadowlibraries"), sources.join(", "));
+    assert.doesNotMatch(await text(page, "#results"), /relevance|Why this result/);
+    assert.equal(await page.$eval("#summary", (n) => n.hidden), true);
+    assert.ok(!api.some((call) => call === "POST /api/v1/summarize"), "a browse has no question to answer");
+    assert.equal(await page.$eval("#export-bibtex", (n) => n.disabled), false);
+    assert.equal(await page.$eval("#export-json", (n) => n.disabled), true);
+
+    // Paging a browse, then reaching the same page from its address.
+    await page.click('#pager button:has-text("Next")');
+    await waitForSearchSettled(page);
+    assert.equal(query(page).get("page"), "2");
+    const second = await text(page, "#results .rw-heading");
+    const shared = await openPage({ context, extra: { kind: "library", page: "2" } });
+    await waitForBadge(shared.page, "LIVE");
+    await waitForSearchSettled(shared.page);
+    assert.equal(await text(shared.page, "#results .rw-heading"), second);
+    await shared.page.close();
+
+    // Filters that match nothing say so in those words.
+    await page.fill("#year-from", "1900");
+    await page.fill("#year-to", "1901");
+    await page.click(".year-form button");
+    await waitForSearchSettled(page);
+    assert.match(await text(page, "#results"), /No documents match these filters\./);
+    await page.click("#active-filters .chip-clear");
+    await page.waitForSelector("#results .welcome-body");
+    assert.deepEqual(errors.concat(shared.errors), []);
+    await context.close();
+  });
+
+  test("topics: arXiv codes read as names, and filter by code", async () => {
+    const { page, context, errors } = await openPage({ q: "model predictive control quadrotor" });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    // Two arXiv archives have a "Systems and Control", so the code is shown.
+    const node = page.locator("#tree .tree-node", { hasText: "Systems and Control (eess.SY)" });
+    assert.equal(await node.getAttribute("title"), "eess.SY");
+    await node.click();
+    await waitForSearchSettled(page);
+    assert.equal(query(page).get("category"), "eess.SY");
+    assert.match(await text(page, "#active-filters"), /Topic: Systems and Control \(eess\.SY\)/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("source report: results never move when it arrives, or fails to", async () => {
+    let answer;
+    const hold = async (route) => { await new Promise((resolve) => { answer = resolve; }); await route.continue(); };
+    const { page, context, errors } = await openPage({
+      q: "circular buffer dma", beforeLoad: (p) => p.route("**/api/v1/summarize", hold),
+    });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    const before = await firstTop(page);
+    answer();
+    await reportSettled(page);
+    assert.equal(await firstTop(page), before, "the report moved the results");
+
+    // Collapsed: what is cut off is not a tab stop. Expanded: everything is there.
+    const toggle = "#summary [data-report-toggle]";
+    assert.equal(await page.getAttribute(toggle, "aria-expanded"), "false");
+    assert.equal(await page.$eval("#summary .ans-cites", (n) => getComputedStyle(n).display), "none");
+    const strays = await page.$$eval("#summary [data-cite]", (links) => links.filter((a) =>
+      a.tabIndex >= 0 && a.getBoundingClientRect().top >= a.closest(".ans-text").getBoundingClientRect().bottom - 2).length);
+    assert.equal(strays, 0);
+    await page.click(toggle);
+    assert.equal(await page.getAttribute(toggle, "aria-expanded"), "true");
+    assert.ok(await page.isVisible("#summary .evidence-source"));
+    assert.equal(await page.$$eval("#summary [data-cite]", (links) => links.filter((a) => a.tabIndex < 0).length), 0);
+    await page.click(toggle);
+    assert.equal(await firstTop(page), before);
+
+    await page.unroute("**/api/v1/summarize");
+    await page.route("**/api/v1/summarize", async (route) => {
+      await new Promise((resolve) => { answer = resolve; });
+      await route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' });
+    });
+    await search(page, "esp32 dma");
+    const waiting = await firstTop(page);
+    answer();
+    await page.waitForFunction(() => /could not be built/.test(document.querySelector("#summary").textContent), null, { timeout: WAIT_MS });
+    assert.equal(await firstTop(page), waiting, "a failed report moved the results");
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("phones: results come first, filters open on request, Details opens at its title", async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+    const { page, errors } = await openPage({ context, q: "circular buffer dma" });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    await reportSettled(page);
+    const heading = await page.$eval("#results .rw-heading", (n) => n.getBoundingClientRect().bottom);
+    assert.ok(heading < 600, "the first result's title ends at " + heading + " of 664");
+    assert.equal(await page.isVisible("#tree"), false);
+    assert.equal(await page.$eval("#q", (n) => getComputedStyle(n).fontSize), "16px"); // smaller, and iPhones zoom in
+
+    await page.tap("#filters-btn");
+    assert.equal(await page.getAttribute("#filters-btn", "aria-expanded"), "true");
+    await page.tap('.tree-node:has-text("Silicon Datasheets")');
+    await waitForSearchSettled(page);
+    assert.equal(await text(page, "#filters-btn"), "Filters (1)");
+    assert.equal(await page.isVisible("#tree"), true); // still open, to choose another
+    await page.tap("#filters-btn");
+    assert.equal(await page.isVisible("#tree"), false);
+
+    await page.tap('#results [data-hit-action="details"]');
+    await page.waitForSelector("#dialog-body .detail-table", { timeout: WAIT_MS });
+    assert.equal(await page.$eval("#dialog-body", (n) => n.scrollTop), 0);
+    const title = await page.$eval("#dialog-body .rw-heading", (n) => n.getBoundingClientRect());
+    assert.ok(title.top >= 0 && title.bottom <= 664, JSON.stringify(title));
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("readability: no text under 12px, no control under 24px high", async () => {
+    const small = (page) => page.evaluate(() => {
+      const shown = (node) => { const r = node.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+      const text = [...document.querySelectorAll("body *")].filter((node) => shown(node) &&
+        [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()) &&
+        parseFloat(getComputedStyle(node).fontSize) < 12);
+      // Links inside a sentence are exempt (WCAG 2.5.8); everything else is not.
+      const controls = [...document.querySelectorAll("button, select, input, summary, a.link, .menu")].filter((node) =>
+        shown(node) && !node.closest(".spelling-notice, .runtime-notice, .ans-text") && node.getBoundingClientRect().height < 24);
+      return text.concat(controls).map((node) => node.tagName + "." + node.className + " " + node.textContent.trim().slice(0, 30));
+    });
+    const { page, context, errors } = await openPage({ q: "circular buffer dma" });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    await reportSettled(page);
+    await page.click("#summary [data-report-toggle]");
+    assert.deepEqual(await small(page), []);
+    await page.click('#results [data-hit-action="details"]');
+    await page.waitForSelector("#dialog-body .detail-table", { timeout: WAIT_MS });
+    assert.deepEqual(await small(page), []);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("print: every result on the page, or the open dialog, without the window around it", async () => {
+    const { page, context, errors } = await openPage({ extra: { kind: "library" } });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    const pages = async () => ((await page.pdf({ format: "A4" })).toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) || []).length;
+    const printed = await pages();
+    assert.ok(printed > 1, "20 results printed on " + printed + " page");
+    await page.emulateMedia({ media: "print" });
+    const clipped = await page.evaluate(() => {
+      const last = [...document.querySelectorAll("#results .result-window")].pop().getBoundingClientRect();
+      return last.bottom + window.scrollY > document.documentElement.scrollHeight + 1;
+    });
+    assert.equal(clipped, false);
+    for (const chrome of [".menubar", ".toolbar", ".sidebar", ".statusbar", "#pager", "#results .rw-actions"]) {
+      assert.equal(await page.isVisible(chrome), false, chrome + " is printed");
+    }
+    assert.match(await text(page, "#print-header"), /Category: Shadow Libraries · 22 results, page 1 of 2/);
+    assert.equal(await page.isVisible("#print-header"), true);
+
+    await page.emulateMedia({ media: "screen" });
+    assert.equal(await page.isVisible("#print-header"), false);
+    await page.click('#results [data-hit-action="details"]');
+    await page.waitForSelector("#dialog-body .detail-table", { timeout: WAIT_MS });
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.isVisible("#results"), false);
+    assert.equal(await page.isVisible("#dialog-body .detail-table"), true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("divider: drags, answers the arrow keys, and is remembered", async () => {
+    const { page, context, errors } = await openPage();
+    await waitForBadge(page, "LIVE");
+    const width = () => page.$eval(".sidebar", (n) => Math.round(n.getBoundingClientRect().width));
+    const start = await width();
+    const box = await page.locator(".splitter").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 90, box.y + 200, { steps: 4 });
+    await page.mouse.up();
+    assert.equal(await width(), start + 90);
+    await page.focus(".splitter");
+    await page.keyboard.press("ArrowLeft");
+    const nudged = await width();
+    assert.ok(nudged < start + 90);
+    assert.equal(await page.getAttribute(".splitter", "aria-valuenow"), String(nudged));
+    await page.reload();
+    assert.equal(await width(), nudged);
+    await page.dblclick(".splitter");
+    assert.equal(await width(), start);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("keyboard: using a control never loses your place", async () => {
+    const { page, context, errors } = await openPage({ q: "library" });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    const focused = () => page.evaluate(() => {
+      const node = document.activeElement;
+      return node === document.body ? "nothing" : node.id || node.textContent.trim();
+    });
+    // A filter stays under the finger that pressed it.
+    await page.locator('.tree-node:has-text("Shadow Libraries")').focus();
+    await page.keyboard.press("Enter");
+    await waitForSearchSettled(page);
+    assert.match(await focused(), /Shadow Libraries/);
+    // So do Compare, and Save once its dialog closes.
+    await page.locator('#results [data-hit-action="compare"]').first().focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await focused(), "✓ Comparing");
+    const name = "Keys " + Date.now();
+    await page.locator('#results [data-hit-action="save"]').first().focus();
+    await page.keyboard.press("Enter");
+    await page.fill("#save-new-name", name);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => /Saved\./.test(document.querySelector("#save-status").textContent), null, { timeout: WAIT_MS });
+    await page.keyboard.press("Escape");
+    assert.equal(await focused(), "★ Saved");
+    // Removing a filter leaves you among the filters; removing the last, at the results.
+    await page.click('[data-key="language:en"]');
+    await waitForSearchSettled(page);
+    await page.locator("#active-filters .chip").first().focus();
+    await page.keyboard.press("Enter");
+    await waitForSearchSettled(page);
+    assert.match(await focused(), /^Language: en/);
+    await page.keyboard.press("Enter");
+    await waitForSearchSettled(page);
+    assert.equal(await focused(), "results");
+    // Paging starts at the top of the next page.
+    await page.click('.tree-node:has-text("Shadow Libraries")');
+    await page.fill("#q", "");
+    await page.press("#q", "Enter");
+    await waitForSearchSettled(page);
+    await page.locator('#pager button:has-text("Next")').focus();
+    await page.keyboard.press("Enter");
+    await waitForSearchSettled(page);
+    assert.equal(await focused(), "results");
+    assert.equal(await page.$eval("#content-scroll", (n) => n.scrollTop), 0);
+
+    // A year being typed survives the sidebar redrawing around it.
+    await page.click(".tree-node:has-text('" + name + "')");
+    await page.click("#collection-delete");
+    let release;
+    await page.route("**/api/v1/collections?**", async (route) => { await new Promise((r) => { release = r; }); await route.continue(); });
+    await page.click("#collection-delete");
+    await page.waitForFunction(() => true);
+    while (!release) await page.waitForTimeout(20);
+    await page.keyboard.press("Escape");
+    await page.fill("#year-from", "20");
+    release();
+    await page.waitForFunction((n) => ![...document.querySelectorAll(".tree-node")].some((x) => x.textContent.includes(n)), name, { timeout: WAIT_MS });
+    assert.equal(await page.inputValue("#year-from"), "20");
+    assert.equal(await focused(), "year-from");
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test("collections: a saved collection exports as one bibliography, and says what it left out", async () => {
+    const { page, context, errors } = await openPage({ extra: { kind: "library" } });
+    await waitForBadge(page, "LIVE");
+    await waitForSearchSettled(page);
+    const name = "Thesis: états & <refs> " + Date.now();
+    for (const index of [0, 1]) {
+      await page.locator('#results [data-hit-action="save"]').nth(index).click();
+      if (index === 0) {
+        await page.fill("#save-new-name", name);
+        await page.click("#save-new-form button[type=submit]");
+      } else {
+        await page.click('.collection-choice:has-text("Thesis")');
+      }
+      await page.waitForFunction(() => /Saved\./.test(document.querySelector("#save-status").textContent), null, { timeout: WAIT_MS });
+      await page.keyboard.press("Escape");
+    }
+    await page.click('.tree-node:has-text("Thesis")');
+    const read = async (download) => fs.readFileSync(await download.path(), "utf8");
+    const [whole] = await Promise.all([page.waitForEvent("download"), page.click("#collection-bibtex")]);
+    assert.match(whole.suggestedFilename(), /^thesis-etats-refs-\d+\.bib$/);
+    assert.equal((await read(whole)).match(/^@\w+\{/gm).length, 2);
+
+    // One of them has since left the index: the other is still exported.
+    const gone = await page.getAttribute("#dialog-body [data-details]", "data-details");
+    await page.route("**/api/v1/document/" + encodeURIComponent(gone), (route) =>
+      route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' }));
+    const [partial] = await Promise.all([page.waitForEvent("download"), page.click("#collection-bibtex")]);
+    assert.equal((await read(partial)).match(/^@\w+\{/gm).length, 1);
+    const missing = await text(page, "#dialog-body [data-details]");
+    const status = await text(page, "#collection-status");
+    assert.ok(status.includes("no longer in the index") && status.includes(missing), status);
+
+    await page.click("#collection-delete");
+    await page.click("#collection-delete");
+    await page.waitForFunction(() => document.querySelector("#dialog-overlay").hidden, null, { timeout: WAIT_MS });
+    assert.deepEqual(errors, []);
+    await context.close();
   });
 });

@@ -69,6 +69,8 @@
   // The query the results are for: what was typed, or its spelling correction.
   var searchedQuery = "";
   var lastFacets = {};
+  // What the whole index holds, to browse from before anything is searched.
+  var homeFacets = {};
   var lastHits = [];
   var searchGeneration = 0;
   // Re-run the current query once when Live returns after it failed for
@@ -76,6 +78,7 @@
   var rerunWhenLive = false;
   var researchRecord = null;
   var evidence = window.EngineEvidence;
+  var topics = window.EngineTopics;
   var sourcesCatalog = null;
   var compareSelection = [];
   var collections = { status: "idle", list: [], error: "" };
@@ -169,8 +172,44 @@
     if (api) p.set("api", api);
     return "?" + p.toString();
   }
-  function syncUrl() {
-    history.replaceState(null, "", pageHref());
+
+  /* Every search, filter and page is an entry in the browser's history, so
+     Back returns to the one before it. ``replace`` is for changes nobody
+     asked for: loading the page, going Back, landing on the last real page.
+     Entries are numbered so that a Back can be undone (see onPopState). */
+  var BASE_TITLE = document.title;
+  var historyIndex = (history.state && history.state.i) || 0;
+  var shownAddress = location.search;
+  function syncUrl(replace) {
+    var href = pageHref();
+    if (replace || href === location.search) {
+      history.replaceState({ i: historyIndex }, "", href);
+    } else {
+      historyIndex += 1;
+      history.pushState({ i: historyIndex }, "", href);
+    }
+    shownAddress = location.search;
+    document.title = hasRequest()
+      ? requestLabel() + (state.page > 1 ? " (page " + state.page + ")" : "") + " · Anna"
+      : BASE_TITLE;
+  }
+  function onPopState(event) {
+    var index = event.state && event.state.i;
+    if (location.search === shownAddress) { // a fragment, or an undone Back
+      if (index != null) historyIndex = index;
+      return;
+    }
+    closeMenu();
+    if (!$("#dialog-overlay").hidden) {
+      // Back closes what is on top. The search underneath stays.
+      closeDialog();
+      if (index != null && index !== historyIndex) { history.go(historyIndex - index); return; }
+    }
+    if (index != null) historyIndex = index;
+    readState();
+    var capabilities = runtimeSnapshot.capabilities;
+    if (capabilities && capabilities.vector_search !== true) state.mode = "bm25";
+    doSearch({ replace: true });
   }
 
   /* ----------------------------------------------------------- filtering */
@@ -189,6 +228,8 @@
     if (from && to && Number(from) > Number(to)) { var t = from; from = to; to = t; }
     if (from) state.filters.year_from = from; else delete state.filters.year_from;
     if (to) state.filters.year_to = to; else delete state.filters.year_to;
+    // What was typed is now what is applied (tidied, in order).
+    $("#year-from").value = from; $("#year-to").value = to;
     state.page = 1; doSearch();
   }
   function categoryActive(cat) {
@@ -217,10 +258,17 @@
   };
   function activeFilterList() {
     var list = [];
+    // A category can cover several document types; it was one choice, so it
+    // is one filter, under the name that was chosen.
+    var chosen = CATEGORIES.filter(categoryActive);
+    chosen.forEach(function (cat) {
+      list.push({ label: "Category: " + cat.label, remove: function () { toggleCategory(cat); } });
+    });
     MULTI.forEach(function (key) {
       (state.filters[key] || []).forEach(function (value) {
+        if (key === "kind" && chosen.some(function (cat) { return cat.values.indexOf(value) >= 0; })) return;
         list.push({
-          label: FILTER_LABELS[key] + ": " + value,
+          label: FILTER_LABELS[key] + ": " + (key === "category" ? topics.label(value) : value),
           remove: function () { toggleMulti(key, value); },
         });
       });
@@ -243,12 +291,25 @@
     });
     return list;
   }
+  /* A search has a question; a browse has only filters. */
+  function hasRequest() { return !!state.q || activeFilterList().length > 0; }
+  function browsing() { return !state.q && hasRequest(); }
+  function requestLabel() {
+    return state.q || activeFilterList().map(function (item) { return item.label; }).join(", ");
+  }
+
   function renderActiveFilters() {
     var box = $("#active-filters");
     var list = activeFilterList();
+    var chips = Array.prototype.slice.call(box.querySelectorAll(".chip"));
+    var held = chips.indexOf(document.activeElement);
+    $("#filters-btn").textContent = "Filters" + (list.length ? " (" + list.length + ")" : "");
     box.innerHTML = "";
     box.hidden = !list.length;
-    if (!list.length) return;
+    if (!list.length) {
+      if (held >= 0) focusResults();
+      return;
+    }
     box.appendChild(el("span", "af-label", "Filters:"));
     list.forEach(function (item) {
       var chip = el("button", "chip");
@@ -262,6 +323,8 @@
     clear.type = "button";
     clear.addEventListener("click", clearFilters);
     box.appendChild(clear);
+    // Removing one filter leaves you on the next.
+    if (held >= 0) box.querySelectorAll(".chip")[Math.min(held, list.length - 1)].focus();
   }
   function newSearch() { state.q = ""; state.filters = {}; state.page = 1; state.spell = true; $("#q").value = ""; doSearch(); $("#q").focus(); }
 
@@ -270,19 +333,25 @@
     return runtimeSnapshot.provider === "live" && runtimeSnapshot.phase !== "live";
   }
 
-  function doSearch() {
+  /* Focus must not fall off the page when the control that had it is
+     redrawn: the results it asked for are the next place to be. */
+  function focusResults() { $("#results").focus({ preventScroll: true }); }
+
+  function doSearch(options) {
     var generation = ++searchGeneration;
     researchRecord = null;
     rerunWhenLive = false;
     $("#research-tools").hidden = true;
     setExportReady(false);
-    syncUrl();
+    syncUrl(options && options.replace);
     $("#q").value = state.q;
     $("#mode").value = state.mode;
     renderActiveFilters();
+    if (["#results", "#summary", "#pager"].some(function (s) { return $(s).contains(document.activeElement); })) focusResults();
+    $("#content-scroll").scrollTop = 0;
 
-    if (!state.q) {
-      lastFacets = {};
+    if (!hasRequest()) {
+      lastFacets = homeFacets;
       lastHits = [];
       renderTree();
       renderWelcome();
@@ -302,7 +371,7 @@
       renderWaiting();
     } else {
       $("#results").innerHTML = '<div class="result-window"><div class="rw-title"><span>Working</span></div>' +
-        '<div class="rw-body spinner-text">Executing ' + esc(modeLabel(state.mode)) + " retrieval…</div></div>";
+        '<div class="rw-body spinner-text">' + (browsing() ? "Listing documents…" : "Executing " + esc(modeLabel(state.mode)) + " retrieval…") + "</div></div>";
     }
 
     var request = currentRequest();
@@ -314,29 +383,31 @@
         if (validPage(data.page) !== state.page && Number(data.page) >= 1) state.page = validPage(data.page);
         if (!(data.hits || []).length && data.total > 0 && state.page > lastPage(data.total)) {
           state.page = lastPage(data.total);
-          doSearch();
+          doSearch({ replace: true });
           return;
         }
-        syncUrl();
+        syncUrl(true);
         searchedQuery = data.spelling && data.spelling.query ? data.spelling.query : state.q;
         lastFacets = data.facets || {};
         lastHits = data.hits || [];
         renderTree();
         renderResults(data);
         renderPager(data);
+        renderPrintHeader(data);
         setMetrics(data.total + " result" + (data.total === 1 ? "" : "s") + " · " +
-          (data.took_ms || 0) + "ms · " + (data.mode || state.mode));
+          (data.took_ms || 0) + "ms · " + (browsing() ? "newest first" : data.mode || state.mode));
         $("#pane-count").textContent = "(" + data.total + ")";
         $("#results").removeAttribute("aria-busy");
         announce(
           data.total + " result" + (data.total === 1 ? "" : "s") +
-          " for " + searchedQuery + (searchedQuery !== state.q ? " (corrected from " + state.q + ")" : "") +
+          " for " + (browsing() ? requestLabel() : searchedQuery) + (searchedQuery !== state.q ? " (corrected from " + state.q + ")" : "") +
           (data.mode === "demo-lexical" ? " in the Demo corpus" : "")
         );
         researchRecord = evidence.createRecord(request, data, null,
           data.mode === "demo-lexical" ? "demo" : "live");
         renderRetrieval(data.retrieval);
-        loadSummary(data.hits || [], generation);
+        if (browsing()) setExportReady(true); // no question, so no source report
+        else loadSummary(data.hits || [], generation);
       })
       .catch(function (error) {
         if (generation !== searchGeneration || isAbort(error)) return;
@@ -347,13 +418,13 @@
   /* While Live is still coming up the query is queued, not answered from the
      Demo corpus; it runs the moment the backend is ready. */
   function renderWaiting() {
-    if (!state.q) return;
+    if (!hasRequest()) return;
     var waking = runtimeSnapshot.phase === "waking";
     $("#results").innerHTML = resultWindow("Waiting for Anna", "", "",
       '<div class="rw-heading">' + (waking
         ? "Anna's research backend is starting up."
         : "Connecting to Anna's research backend…") + "</div>" +
-      "<p>Your search for “" + esc(state.q) + "” will run as soon as Anna is online.</p>" +
+      "<p>Your search for “" + esc(requestLabel()) + "” will run as soon as Anna is online.</p>" +
       (waking ? "<p>Free hosting puts the backend to sleep when it is idle; waking it usually takes under a minute.</p>" : "") +
       '<div class="rw-actions">' + actionButton("diagnostics", "Diagnostics") +
       actionButton("demo", "Use Demo Mode instead") + "</div>");
@@ -361,21 +432,52 @@
   }
 
   /* ---------------------------------------------------------- tree view */
-  function treeNode(icon, label, active, count, onClick) {
+  /* ``key`` names the node across redraws, so focus can return to it. */
+  function treeNode(key, icon, label, active, count, onClick, title) {
     // A real <button>: every facet toggle has to be reachable and operable
     // from the keyboard, and aria-pressed is what announces its state.
     var node = el("button", "tree-node" + (active ? " active" : ""));
     node.type = "button";
+    node.dataset.key = key;
+    if (title) node.title = title;
     node.setAttribute("aria-pressed", active ? "true" : "false");
     node.innerHTML =
       '<span class="tn-icon" aria-hidden="true">' + icon + "</span>" +
-      "<span>" + esc(label) + "</span>" +
+      '<span class="tn-label">' + esc(label) + "</span>" +
       (count != null
         ? '<span class="tn-count">' + count +
           '<span class="sr-only"> results</span></span>'
         : "");
     node.addEventListener("click", onClick);
     return node;
+  }
+  function treeNodeByKey(key) {
+    return Array.prototype.filter.call($("#tree").querySelectorAll("[data-key]"), function (node) {
+      return node.dataset.key === key;
+    })[0];
+  }
+  /* The explorer is redrawn whenever counts or collections arrive. Remember
+     where the reader was in it (scroll, focus, a year half typed) and return
+     the function that puts them back. */
+  function holdTreePlace() {
+    var tree = $("#tree");
+    var top = tree.scrollTop;
+    var active = tree.contains(document.activeElement) ? document.activeElement : null;
+    var key = active && active.dataset.key;
+    var id = active && active.id;
+    var years = active && active.closest(".year-form") &&
+      [$("#year-from").value, $("#year-to").value, active.selectionStart, active.selectionEnd];
+    return function () {
+      tree.scrollTop = top;
+      if (!active) return;
+      if (years) {
+        $("#year-from").value = years[0];
+        $("#year-to").value = years[1];
+      }
+      var node = (id && document.getElementById(id)) || (key && treeNodeByKey(key)) || tree.querySelector("button");
+      node.focus({ preventScroll: true });
+      if (years && years[2] != null && node.setSelectionRange) node.setSelectionRange(years[2], years[3]);
+    };
   }
   function facetGroup(title, icon, param, buckets, limit) {
     var g = el("div", "tree-group");
@@ -387,25 +489,27 @@
       if (!shown.some(function (b) { return String(b.value) === v; })) shown.push({ value: v, count: null });
     });
     if (!shown.length) {
-      g.appendChild(el("div", "tree-empty", "— run a search —"));
+      g.appendChild(el("div", "tree-empty", waitingForLive() ? "— connecting —" : "— none —"));
       return g;
     }
     shown.forEach(function (b) {
       var v = String(b.value);
-      g.appendChild(treeNode(icon, v, active.indexOf(v) >= 0, b.count,
-        function () { toggleMulti(param, v); }));
+      var topic = param === "category" ? topics.label(v) : v;
+      g.appendChild(treeNode(param + ":" + v, icon, topic, active.indexOf(v) >= 0, b.count,
+        function () { toggleMulti(param, v); }, topic !== v ? v : ""));
     });
     return g;
   }
   function renderTree() {
     var tree = $("#tree");
+    var restorePlace = holdTreePlace();
     tree.innerHTML = "";
 
     // Categories (map to the `kind` filter)
     var g1 = el("div", "tree-group");
     g1.appendChild(el("div", "tree-root", "🗀 Categories"));
     CATEGORIES.forEach(function (cat) {
-      g1.appendChild(treeNode(cat.icon, cat.label, categoryActive(cat), null, function () { toggleCategory(cat); }));
+      g1.appendChild(treeNode("kind:" + cat.label, cat.icon, cat.label, categoryActive(cat), null, function () { toggleCategory(cat); }));
     });
     tree.appendChild(g1);
 
@@ -423,7 +527,7 @@
       var buckets = lastFacets[a.param] || [];
       var t = buckets.filter(function (b) { return b.value === true || b.value === 1 || b.value === "true"; })[0];
       var count = t ? t.count : null;
-      g3.appendChild(treeNode(a.icon, a.label, state.filters[a.param] === "true", count,
+      g3.appendChild(treeNode(a.param, a.icon, a.label, state.filters[a.param] === "true", count,
         function () { toggleBool(a.param); }));
     });
     tree.appendChild(g3);
@@ -440,6 +544,7 @@
 
     tree.appendChild(yearGroup());
     tree.appendChild(collectionsGroup());
+    restorePlace();
   }
 
   function yearGroup() {
@@ -451,7 +556,7 @@
         'pattern="[0-9]{4}" maxlength="4" placeholder="YYYY" value="' + esc(state.filters.year_from || "") + '">' +
       '<label for="year-to">to</label><input class="field year-field" id="year-to" inputmode="numeric" ' +
         'pattern="[0-9]{4}" maxlength="4" placeholder="YYYY" value="' + esc(state.filters.year_to || "") + '">' +
-      '<button class="btn btn-small" type="submit">Apply</button>';
+      '<button class="btn btn-small" type="submit" id="year-apply">Apply</button>';
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       setYears(form.querySelector("#year-from").value, form.querySelector("#year-to").value);
@@ -514,7 +619,7 @@
     var notice = spellingNotice(data.spelling);
     if (!data.hits || !data.hits.length) {
       var capabilities = runtimeSnapshot.capabilities || {};
-      var suggestion = runtimeSnapshot.provider === "demo"
+      var suggestion = browsing() ? "<p>Remove a filter above, or widen the years.</p>" : runtimeSnapshot.provider === "demo"
         ? '<p>Demo Mode only holds ' + (capabilities.document_count || 3) + ' sample documents. Try a broader query, clear filters, or ' +
           '<button type="button" class="notice-btn" id="try-live">switch to Live Mode</button> to search Anna\'s research index.</p>'
         : capabilities.vector_search === true && capabilities.embedding !== "hashing" && state.mode === "bm25"
@@ -522,7 +627,7 @@
             '<button type="button" class="notice-btn" id="try-semantic">' + esc(modeLabel("hybrid")) + "</button> retrieval.</p>"
           : "<p>Try a broader query, different words, or clear filters. Lexical matching only finds documents that contain the query's terms.</p>";
       $("#results").innerHTML = notice + resultWindow("No Results", "", "",
-        '<div class="rw-heading">Nothing found for “' + esc(searchedQuery || state.q) + '”.</div>' +
+        '<div class="rw-heading">' + (browsing() ? "No documents match these filters." : "Nothing found for “" + esc(searchedQuery || state.q) + "”.") + "</div>" +
         suggestion);
       bindSpellingNotice($("#results"));
       var t = $("#try-semantic");
@@ -538,8 +643,9 @@
         : localSnippet(d);
       var authors = (d.authors || []).slice(0, 4).join(", ") + ((d.authors || []).length > 4 ? " et al." : "");
       var meta = esc(authors) + (d.published ? (authors ? " · " : "") + esc(String(d.published).slice(0, 10)) : "");
-      var tags = (d.categories || []).slice(0, 4).concat((d.tags || []).slice(0, 4))
-        .map(function (x) { return '<span class="rw-tag">' + esc(x) + "</span>"; }).join("");
+      var tags = (d.categories || []).slice(0, 4)
+        .map(function (x) { return '<span class="rw-tag" title="' + esc(x) + '">' + esc(topics.label(x)) + "</span>"; })
+        .concat((d.tags || []).slice(0, 4).map(function (x) { return '<span class="rw-tag">' + esc(x) + "</span>"; })).join("");
       var flags = (d.version ? '<span class="rw-flag">v:' + esc(d.version) + "</span>" : "") +
         (d.has_equations ? '<span class="rw-flag">∑</span>' : "") +
         (d.has_code ? '<span class="rw-flag">≡</span>' : "");
@@ -554,10 +660,10 @@
           (sourceUrl ? '<a class="link" href="' + esc(sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(d.title) + "</a>" : esc(d.title)) +
         "</div>" +
         '<div class="rw-meta">' + (meta || "&nbsp;") +
-          ' <span class="rw-score">· ' + scoreLabel(hit) + "</span></div>" +
+          (browsing() ? "" : ' <span class="rw-score">· ' + scoreLabel(hit) + "</span>") + "</div>" +
         '<div class="rw-snippet">' + snippet + "</div>" +
         (tags ? '<div class="rw-tags">' + tags + "</div>" : "") +
-        explainHit(hit) +
+        (browsing() ? "" : explainHit(hit)) +
         '<div class="rw-actions">' + actions.join("") + "</div>";
       return resultWindow(esc(d.source), d.kind, flags, body);
     }).join("");
@@ -568,16 +674,17 @@
 
   /* Details, Save and Compare on every hit: real buttons wired to the same
      runtime as search, so they work in whichever mode is selected. */
+  function saveLabel(doc) { return savedIn(doc.id).length ? "★ Saved" : "☆ Save"; }
+  function comparing(doc) { return compareSelection.some(function (c) { return c.id === doc.id; }); }
+  function compareLabel(doc) { return comparing(doc) ? "✓ Comparing" : "Compare"; }
   function hitActions(doc, index) {
-    var selected = compareSelection.some(function (c) { return c.id === doc.id; });
-    var saved = savedIn(doc.id).length > 0;
     return [
       '<button type="button" class="btn btn-small" data-hit-action="details" data-hit="' + index + '">Details</button>',
       '<button type="button" class="btn btn-small" data-hit-action="save" data-hit="' + index + '"' +
         (runtimeSnapshot.provider === "demo" ? ' aria-disabled="true" title="Collections are saved by Anna\'s research backend (Live Mode)"' : "") +
-        ">" + (saved ? "★ Saved" : "☆ Save") + "</button>",
-      '<button type="button" class="btn btn-small" data-hit-action="compare" data-hit="' + index + '" aria-pressed="' + selected + '">' +
-        (selected ? "✓ Comparing" : "Compare") + "</button>",
+        ">" + saveLabel(doc) + "</button>",
+      '<button type="button" class="btn btn-small" data-hit-action="compare" data-hit="' + index + '" aria-pressed="' + comparing(doc) + '">' +
+        compareLabel(doc) + "</button>",
     ];
   }
   function bindHitActions(container) {
@@ -602,8 +709,8 @@
       '<div class="welcome-body">' +
         "<h2>Anna · R.A.I.N. DataMatrix Engine</h2>" +
         "<p>Hybrid lexical + vector search over research papers, standards, source code, " +
-        "and vendor documentation, with citation-first answers. Type a query in the toolbar, " +
-        "or filter categories in the Workspace Explorer.</p>" +
+        "and vendor documentation, with citation-first answers. Type a question above, " +
+        "or browse by category, source or topic in the Workspace Explorer.</p>" +
         "<p>On any result: <b>Details</b> shows the full record and related work, <b>Compare</b> " +
         "puts two documents side by side, and <b>Save</b> keeps it in a collection.</p>" +
         '<div class="rw-heading">Example queries</div>' +
@@ -638,7 +745,7 @@
     var down = !error || api.availabilityError(error) || error.code === "unavailable";
     var title, heading, detail;
     if (down) {
-      rerunWhenLive = runtimeSnapshot.provider === "live" && !!state.q;
+      rerunWhenLive = runtimeSnapshot.provider === "live" && hasRequest();
       title = "Backend Unavailable";
       heading = "Anna's research backend isn't reachable.";
       detail = "<p>Demo Mode remains available while the connection is restored. " +
@@ -664,6 +771,15 @@
     announce("Search failed. " + heading);
   }
 
+  /* On paper there is no search box: say what this is a page of. */
+  function renderPrintHeader(data) {
+    $("#print-header").textContent = "Anna · " + (browsing() ? requestLabel() : "“" + searchedQuery + "”" +
+        (activeFilterList().length ? " · " + activeFilterList().map(function (item) { return item.label; }).join(", ") : "")) +
+      " · " + data.total + " result" + (data.total === 1 ? "" : "s") +
+      (data.total > state.per_page ? ", page " + state.page + " of " + lastPage(data.total) : "") +
+      " · " + new Date().toLocaleDateString() + (runtimeSnapshot.provider === "demo" ? " · Demo Mode sample documents" : "");
+  }
+
   function renderPager(data) {
     var pages = lastPage(data.total);
     var box = $("#pager");
@@ -673,7 +789,7 @@
       var prev = el("button", "btn", "◄ Prev");
       prev.type = "button";
       prev.setAttribute("aria-label", "Previous page, page " + (state.page - 1));
-      prev.addEventListener("click", function () { state.page--; doSearch(); $("#content-scroll").scrollTop = 0; });
+      prev.addEventListener("click", function () { state.page--; doSearch(); });
       box.appendChild(prev);
     }
     box.appendChild(el("span", "pg-info", "Page " + state.page + " of " + pages));
@@ -681,21 +797,26 @@
       var next = el("button", "btn", "Next ►");
       next.type = "button";
       next.setAttribute("aria-label", "Next page, page " + (state.page + 1));
-      next.addEventListener("click", function () { state.page++; doSearch(); $("#content-scroll").scrollTop = 0; });
+      next.addEventListener("click", function () { state.page++; doSearch(); });
       box.appendChild(next);
     }
   }
 
   function setExportReady(ready) {
-    $("#export-markdown").disabled = !ready;
-    $("#export-json").disabled = !ready;
-    $("#export-bibtex").disabled = !ready;
+    // A report and its evidence answer a question; a browse asked none.
+    ["#export-markdown", "#export-json"].forEach(function (id) {
+      $(id).disabled = !ready || browsing();
+      $(id).title = browsing() ? "Search for something to get a source report" : "";
+    });
+    $("#export-bibtex").disabled = !ready || !lastHits.length;
   }
 
   function renderRetrieval(report) {
     $("#research-tools").hidden = false;
     var text = "Retrieval details unavailable";
-    if (report && report.executed) {
+    if (browsing()) {
+      text = "Browsing by filter, newest first · search within these documents to get a source report";
+    } else if (report && report.executed) {
       text = report.executed.join(" + ") + " · " + report.candidate_count + " candidates";
       text += coverageText(report.lexical);
       if ((report.skipped || []).indexOf("knn") >= 0) text += " · lexical only (no semantic model)";
@@ -757,6 +878,13 @@
     json: { type: "application/json", name: "anna-research.json" },
     bibtex: { type: "application/x-bibtex;charset=utf-8", name: "anna-references.bib" },
   };
+  function saveFile(name, type, content) {
+    var url = URL.createObjectURL(new Blob([content], { type: type }));
+    var link = document.createElement("a");
+    link.href = url; link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
   function exportResearch(format) {
     if (!researchRecord) return;
     var record = JSON.parse(JSON.stringify(researchRecord));
@@ -768,21 +896,49 @@
             .then(function (hash) { return evidence.markdown(record, { fingerprint: hash }); })
             .catch(function () { return evidence.markdown(record); });
     task.then(function (content) {
-      var blob = new Blob([content], { type: EXPORTS[format].type });
-      var url = URL.createObjectURL(blob);
-      var link = document.createElement("a");
-      link.href = url; link.download = EXPORTS[format].name;
-      document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      saveFile(EXPORTS[format].name, EXPORTS[format].type, content);
       announce(format === "bibtex" ? "References saved as BibTeX." : "Research record saved as " + format + ".");
     }).catch(function (error) { announce("Export failed. " + error.message); });
+  }
+
+  /* The report arrives after the results it sits above. Loading, collapsed
+     and failed states are all one height (.is-collapsed), so nothing below
+     moves under the reader's pointer; it grows only when asked to. */
+  function reportWindow(title, kind, answer, foot, cites) {
+    return '<div class="rw-title"><span>' + title + "</span>" +
+      (kind ? '<span class="rw-kind">' + esc(kind) + "</span>" : "") + "</div>" +
+      '<div class="rw-body"><div class="ans-text">' + answer + "</div>" +
+      '<div class="report-foot">' + foot + "</div>" +
+      (cites ? '<div class="ans-cites" id="report-sources">' + cites + "</div>" : "") + "</div>";
+  }
+  function setReportOpen(open) {
+    var box = $("#summary");
+    box.classList.toggle("is-collapsed", !open);
+    var toggle = box.querySelector("[data-report-toggle]");
+    if (toggle) {
+      var count = Number(toggle.dataset.reportToggle);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "Collapse report" : "Show full report (" + count + " source" + (count === 1 ? ")" : "s)");
+    }
+    holdReportTabStops();
+  }
+  /* A citation cut off by the collapsed report must not take a Tab stop
+     nobody can see. */
+  function holdReportTabStops() {
+    var answer = $("#summary .ans-text");
+    if (!answer) return;
+    answer.scrollTop = 0;
+    var end = $("#summary").classList.contains("is-collapsed") ? answer.getBoundingClientRect().bottom - 2 : Infinity;
+    answer.querySelectorAll("[data-cite]").forEach(function (link) {
+      link.tabIndex = link.getBoundingClientRect().bottom > end + 4 ? -1 : 0;
+    });
   }
 
   function loadSummary(hits, generation) {
     var box = $("#summary");
     box.hidden = false;
-    box.innerHTML = '<div class="rw-title"><span>Source report</span></div>' +
-      '<div class="rw-body spinner-text">Selecting source evidence…</div>';
+    box.innerHTML = reportWindow("Source report", "", '<span class="spinner-text">Selecting source evidence…</span>', "");
+    setReportOpen(false);
     var task = hits.length ? runtime.summarize({
       query: searchedQuery || state.q,
       documentIds: hits.slice(0, 8).map(function (hit) { return hit.document.id; }),
@@ -823,13 +979,16 @@
         ? "Exact source excerpts selected by query terms. Source accuracy and completeness still require review."
         : "Citation references are checked by the updated backend; factual support is not verified. Inspect the sources.";
       if (data.fallback_reason) note += " Model output unavailable or citation checks failed; showing source excerpts.";
-      box.innerHTML = '<div class="rw-title"><span>Source report</span><span class="rw-kind">' + esc(label) + '</span></div>' +
-        '<div class="rw-body"><div class="ans-text">' + ans + '</div>' +
-        (note ? '<p class="grounding-note">' + esc(note) + '</p>' : "") +
-        (cites ? '<div class="ans-cites">' + cites + '</div>' : "") + '</div>';
+      box.innerHTML = reportWindow("Source report", label, ans,
+        (cites ? '<button type="button" class="btn btn-small" data-report-toggle="' + data.citations.length + '" aria-controls="report-sources"></button>' : "") +
+        (note ? '<p class="grounding-note" title="' + esc(note) + '">' + esc(note) + "</p>" : ""), cites);
+      setReportOpen(false);
+      var toggle = box.querySelector("[data-report-toggle]");
+      if (toggle) toggle.addEventListener("click", function () { setReportOpen(box.classList.contains("is-collapsed")); });
       box.querySelectorAll("[data-cite]").forEach(function (link) {
         link.addEventListener("click", function (event) {
           event.preventDefault();
+          setReportOpen(true);
           var source = $("#evidence-" + link.dataset.cite);
           if (source) { source.open = true; source.querySelector("summary").focus(); source.scrollIntoView({ block: "nearest" }); }
         });
@@ -839,9 +998,8 @@
       });
     }).catch(function (error) {
       if (generation !== searchGeneration || isAbort(error)) return;
-      box.innerHTML = '<div class="rw-title"><span>Source report unavailable</span></div>' +
-        '<div class="rw-body">The source report could not be built (' + esc(error.message || "backend error") +
-        "). Search results are still available, and you can save this search without a summary.</div>";
+      box.innerHTML = reportWindow("Source report unavailable", "", "The source report could not be built (" +
+        esc(error.message || "backend error") + "). Search results are still available, and you can save this search without a summary.", "");
       setExportReady(true);
     });
   }
@@ -946,10 +1104,12 @@
         '<button type="button" class="notice-btn" data-runtime-action="diagnostics">Diagnostics</button> · ' +
         '<button type="button" class="notice-btn" data-runtime-action="demo">Switch to Demo</button>';
     }
+    var held = notice.contains(document.activeElement) && (document.activeElement.dataset.runtimeAction || "");
     notice.className = "runtime-notice " + tone;
     notice.hidden = !html;
-    if (!html) { notice.innerHTML = ""; return; }
     notice.innerHTML = html;
+    if (held !== false) (notice.querySelector('[data-runtime-action="' + held + '"]') || $("#results")).focus({ preventScroll: true });
+    if (!html) return;
     var noticeBtn = $("#notice-action-btn");
     if (noticeBtn) noticeBtn.addEventListener("click", handleRuntimeAction);
     bindActions(notice);
@@ -977,7 +1137,7 @@
     if (modes.hasCapabilities && !modes.vectorAvailable && state.mode !== "bm25") {
       state.mode = "bm25";
       $("#mode").value = "bm25";
-      syncUrl();
+      syncUrl(true);
     } else if (
       previousProvider === "demo" &&
       next.provider === "live" &&
@@ -985,7 +1145,7 @@
     ) {
       state.mode = "hybrid";
       $("#mode").value = "hybrid";
-      syncUrl();
+      syncUrl(true);
     }
 
     var retryAvailable = next.phase === "unavailable" || demoSelected;
@@ -1027,18 +1187,20 @@
       wakeTicker = null;
     }
 
-    if (state.q && waitingForLive() && previous.phase !== next.phase &&
+    if (hasRequest() && waitingForLive() && previous.phase !== next.phase &&
         $("#results").getAttribute("aria-busy") === "true") {
       renderWaiting();
     }
     if (providerChanged) {
       loadSourcesCatalog();
       loadCollections();
-      if (state.q && previousProvider === "demo") doSearch();
+      loadHomeFacets();
+      if (hasRequest() && previousProvider === "demo") doSearch();
     } else if (becameLive) {
       loadSourcesCatalog();
       loadCollections();
-      if (rerunWhenLive && state.q) doSearch();
+      loadHomeFacets();
+      if (rerunWhenLive && hasRequest()) doSearch();
     } else if (next.provider === "live" && next.phase === "unavailable" && previous.phase !== "unavailable") {
       // Say so where these live, rather than "Loading…" forever.
       sourcesCatalog = [];
@@ -1050,7 +1212,7 @@
   function retryLive() {
     setMetrics("Connecting to Anna's research backend…");
     runtime.retryLive().catch(function () {});
-    if (state.q) doSearch(); // queued; runs when Anna answers
+    if (hasRequest()) doSearch(); // queued; runs when Anna answers
   }
   function chooseDemo() {
     runtime.useDemo().then(function () { doSearch(); }).catch(function () {});
@@ -1080,16 +1242,16 @@
     renderCompareTray();
     refreshHitActions();
   }
+  /* Relabelled in place, never rebuilt: the button just pressed keeps focus. */
   function refreshHitActions() {
-    $("#results").querySelectorAll(".rw-actions").forEach(function (row) {
-      var button = row.querySelector("[data-hit-action]");
-      if (!button) return;
+    $("#results").querySelectorAll("[data-hit-action]").forEach(function (button) {
       var hit = hitByIndex(button.dataset.hit);
       if (!hit) return;
-      var extras = Array.prototype.slice.call(row.querySelectorAll("a"));
-      row.innerHTML = hitActions(hit.document, button.dataset.hit).join("");
-      extras.forEach(function (a) { row.appendChild(a); });
-      bindHitActions(row);
+      if (button.dataset.hitAction === "save") button.textContent = saveLabel(hit.document);
+      if (button.dataset.hitAction === "compare") {
+        button.textContent = compareLabel(hit.document);
+        button.setAttribute("aria-pressed", String(comparing(hit.document)));
+      }
     });
   }
   function renderCompareTray() {
@@ -1107,6 +1269,8 @@
       button.addEventListener("click", function () {
         compareSelection.splice(Number(button.dataset.compareRemove), 1);
         renderCompareTray(); refreshHitActions();
+        var rest = tray.querySelector("[data-compare-remove]");
+        if (rest) rest.focus(); else focusResults();
       });
     });
     var run = $("#compare-run");
@@ -1144,14 +1308,14 @@
       ["Authors", list((r.a.authors || []).slice(0, 6)), list((r.b.authors || []).slice(0, 6))],
       ["Published", esc(String(r.a.published || "—").slice(0, 10)), esc(String(r.b.published || "—").slice(0, 10))],
       ["Version", esc(r.a.version || "—"), esc(r.b.version || "—")],
-      ["Only in this one", list(r.only_a_categories), list(r.only_b_categories)],
+      ["Only in this one", list((r.only_a_categories || []).map(topics.full)), list((r.only_b_categories || []).map(topics.full))],
       ["Source code / equations", yes(r.a.has_code) + " / " + yes(r.a.has_equations), yes(r.b.has_code) + " / " + yes(r.b.has_equations)],
     ];
     return '<p class="provenance">' + provenance() + "</p>" +
       '<table class="compare-table"><thead><tr><th scope="col"></th><th scope="col">A</th><th scope="col">B</th></tr></thead><tbody>' +
       rows.map(function (row) { return '<tr><th scope="row">' + row[0] + "</th><td>" + row[1] + "</td><td>" + row[2] + "</td></tr>"; }).join("") +
       "</tbody></table>" +
-      "<p><b>Shared categories:</b> " + list(r.shared_categories) + "</p>" +
+      "<p><b>Shared categories:</b> " + list((r.shared_categories || []).map(topics.full)) + "</p>" +
       "<p><b>Shared terms</b> (title and abstract, stop words excluded): " + list(r.shared_terms) + "</p>" +
       "<p><b>Text similarity:</b> " + Number(r.text_similarity).toFixed(2) +
       " — the share of their combined title/abstract vocabulary the two documents have in common (Jaccard). " +
@@ -1190,8 +1354,9 @@
         cmp.textContent = compareSelection.some(function (c) { return c.id === doc.id; }) ? "✓ In comparison" : "Add to comparison";
         if (compareSelection.length === 2) { closeDialog(); openCompareDialog(); }
       });
-      var first = body.querySelector("button, a");
-      if (first) first.focus();
+      // Start at the title, not at the first link half-way down.
+      body.querySelector("#doc-title").focus({ preventScroll: true });
+      body.scrollTop = 0;
     }).catch(function (error) {
       if (isAbort(error)) return;
       $("#dialog-body").innerHTML = '<p class="status-err">' +
@@ -1255,14 +1420,14 @@
         '</button> <span class="rw-tag">' + esc(r.source) + "</span></li>";
     }).join("");
     return '<p class="provenance">' + provenance() + "</p>" +
-      '<div class="rw-heading">' + esc(d.title) + "</div>" +
+      '<div class="rw-heading" id="doc-title" role="heading" aria-level="2" tabindex="-1">' + esc(d.title) + "</div>" +
       '<table class="detail-table"><tbody>' +
         row("Source", esc(d.source) + " · " + esc(d.kind)) +
         row("Authors", esc((d.authors || []).join(", "))) +
         row("Published", esc(String(d.published || "").slice(0, 10))) +
         row("Version", esc(d.version || "")) +
         row("Language", esc(d.language || "")) +
-        row("Categories", esc((d.categories || []).join(", "))) +
+        row("Categories", esc((d.categories || []).map(topics.full).join(", "))) +
         row("Tags", esc((d.tags || []).join(", "))) +
         row("Identifiers", ids) +
         row("Contains", [d.has_code ? "source code" : "", d.has_equations ? "equations" : ""].filter(Boolean).join(", ")) +
@@ -1349,16 +1514,16 @@
       g.appendChild(el("div", "tree-empty", "— loading —"));
     } else if (collections.status === "error") {
       g.appendChild(el("div", "tree-empty", "Unavailable: " + esc(collections.error)));
-      g.appendChild(treeNode("↻", "Retry loading collections", false, null, loadCollections));
+      g.appendChild(treeNode("collections:retry", "↻", "Retry loading collections", false, null, loadCollections));
       return g;
     } else if (collections.status === "idle") {
       g.appendChild(el("div", "tree-empty", "— connecting —"));
       return g;
     }
     collections.list.forEach(function (c) {
-      g.appendChild(treeNode("📁", c.name, false, (c.bookmarks || []).length, function () { openCollection(c.id); }));
+      g.appendChild(treeNode("collection:" + c.id, "📁", c.name, false, (c.bookmarks || []).length, function () { openCollection(c.id); }));
     });
-    g.appendChild(treeNode("＋", "New collection…", false, null, function () { openNewCollectionDialog(); }));
+    g.appendChild(treeNode("collection:new", "＋", "New collection…", false, null, function () { openNewCollectionDialog(); }));
     return g;
   }
 
@@ -1445,6 +1610,7 @@
             body.innerHTML = render();
             bindDialogClose();
             mount(body);
+            (body.querySelector('[data-collection="' + id + '"]') || body.querySelector("[data-close]")).focus();
             body.querySelector("#save-status").textContent = on ? "Removed." : "Saved.";
           }).catch(function (error) {
             if (isAbort(error)) return;
@@ -1463,6 +1629,7 @@
           body.innerHTML = render();
           bindDialogClose();
           mount(body);
+          body.querySelector("[data-close]").focus();
           body.querySelector("#save-status").textContent = "Saved.";
         }).catch(function (error) {
           if (isAbort(error)) return;
@@ -1471,6 +1638,30 @@
       });
     }
     showDialog("Save to collection", render(), mount);
+  }
+
+  /* "Thesis: états" -> "thesis-etats.bib" */
+  function bibFileName(name) {
+    var slug = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+    return (slug || "anna-collection") + ".bib";
+  }
+  /* A bookmark holds a title and a link; a citation needs the whole record,
+     so each document is read again. One that has left the index cannot be
+     cited, and is named rather than quietly dropped. */
+  function saveCollectionReferences(collection) {
+    var marks = collection.bookmarks || [];
+    return runtime.documents(marks.map(function (m) { return m.document_id; })).then(function (result) {
+      var count = result.documents.length;
+      if (count) saveFile(bibFileName(collection.name), EXPORTS.bibtex.type, window.EngineCitations.bibliography(result.documents));
+      var text = count ? "Saved " + count + " reference" + (count === 1 ? "." : "s.") : "Nothing to save.";
+      if (result.missing.length) {
+        text += " Left out, no longer in the index: " + marks.filter(function (m) {
+          return result.missing.indexOf(m.document_id) >= 0;
+        }).map(function (m) { return m.title || m.document_id; }).join("; ") + ".";
+      }
+      return text;
+    });
   }
 
   function openCollection(id) {
@@ -1489,7 +1680,8 @@
             ' <button type="button" class="btn btn-small" data-remove="' + esc(m.document_id) + '">Remove</button></li>';
         }).join("") + "</ul>" : "<p class=\"muted\">Nothing saved yet. Use ☆ Save on a search result.</p>") +
         '<div id="collection-status" role="status"></div>' +
-        '<div class="dialog-actions"><button class="btn" type="button" id="collection-delete">' + (armed ? "Confirm: delete collection" : "Delete collection…") + "</button>" +
+        '<div class="dialog-actions"><button class="btn" type="button" id="collection-bibtex"' + (marks.length ? "" : " disabled") + ">Save references .bib</button>" +
+        '<button class="btn" type="button" id="collection-delete">' + (armed ? "Confirm: delete collection" : "Delete collection…") + "</button>" +
         '<button class="btn btn-default" type="button" data-close>OK</button></div>';
     }
     function mount(body) {
@@ -1501,11 +1693,20 @@
           runtime.removeBookmark(workspaceKey(), c.id, button.dataset.remove).then(loadCollections).then(function () {
             c = collections.list.filter(function (x) { return x.id === id; })[0] || c;
             body.innerHTML = render(); bindDialogClose(); mount(body);
+            (body.querySelector("[data-remove]") || body.querySelector("[data-close]")).focus();
             body.querySelector("#collection-status").textContent = "Removed.";
           }).catch(function (error) {
             if (isAbort(error)) return;
             body.querySelector("#collection-status").innerHTML = '<p class="status-err">' + esc(error.message || String(error)) + "</p>";
           });
+        });
+      });
+      body.querySelector("#collection-bibtex").addEventListener("click", function () {
+        var status = body.querySelector("#collection-status");
+        status.textContent = "Collecting references…";
+        saveCollectionReferences(c).then(function (text) { status.textContent = text; }).catch(function (error) {
+          if (isAbort(error)) return;
+          status.innerHTML = '<p class="status-err">References not saved: ' + esc(error.message || String(error)) + "</p>";
         });
       });
       body.querySelector("#collection-delete").addEventListener("click", function () {
@@ -1753,6 +1954,7 @@
     $("#dialog-body").innerHTML = bodyHtml;
     $(".dialog").className = "dialog" + (variant ? " " + variant : "");
     $("#dialog-overlay").hidden = false;
+    document.body.classList.add("dialog-open"); // printing prints the dialog
     bindDialogClose();
     if (onMount) onMount($("#dialog-body"));
     var focusables = dialogFocusables();
@@ -1761,9 +1963,14 @@
   function closeDialog() {
     if ($("#dialog-overlay").hidden) return;
     $("#dialog-overlay").hidden = true;
+    document.body.classList.remove("dialog-open");
     $("#dialog-body").innerHTML = "";
     $("#dialog-title").textContent = "";
     if (dialogOpener && document.contains(dialogOpener)) dialogOpener.focus();
+    else if (dialogOpener && dialogOpener !== document.body) {
+      // Redrawn meanwhile: the same entry in the explorer, or the results.
+      (treeNodeByKey(dialogOpener.dataset.key) || $("#results")).focus({ preventScroll: true });
+    }
     dialogOpener = null;
   }
   /* Tab must not walk out of a modal dialog and into the page behind it. */
@@ -1835,7 +2042,7 @@
         function applyEndpoint() {
           closeDialog();
           runtime.useLive({ fresh: true }).catch(function () {});
-          if (state.q) doSearch();
+          if (hasRequest()) doSearch();
         }
         $("#api-ok").addEventListener("click", function () {
           if (!config.saveApiBase($("#api-input").value)) {
@@ -1903,7 +2110,7 @@
             body.querySelector("#diag-status").textContent = "Done.";
           };
           (runtimeSnapshot.provider === "demo" ? runtime.retryLive() : runtime.retryLive().then(function (s) {
-            if (s.phase === "live" && state.q && rerunWhenLive) doSearch();
+            if (s.phase === "live" && hasRequest() && rerunWhenLive) doSearch();
             return s;
           })).then(refresh, refresh);
         });
@@ -2077,7 +2284,74 @@
     close.addEventListener("click", newSearch);
   }
 
+  /* ----------------------------------------------------------- divider
+     The bar between the explorer and the results: drag it, or focus it and
+     use the arrow keys. Double-click puts it back. */
+  var EXPLORER_KEY = "anna_explorer_width";
+  var EXPLORER = { min: 180, max: 480, initial: 260, step: 16 };
+  function initDivider() {
+    var bar = $("#splitter");
+    var width = EXPLORER.initial;  // on screen now
+    var chosen = EXPLORER.initial; // asked for; a small window may show less
+    function show(next) {
+      var most = Math.max(EXPLORER.min, Math.min(EXPLORER.max, Math.floor(window.innerWidth / 2)));
+      width = Math.round(Math.max(EXPLORER.min, Math.min(most, next)));
+      document.documentElement.style.setProperty("--sidebar-w", width + "px");
+      bar.setAttribute("aria-valuenow", String(width));
+      bar.setAttribute("aria-valuemax", String(most));
+    }
+    function keep() {
+      chosen = width;
+      try {
+        if (chosen === EXPLORER.initial) window.localStorage.removeItem(EXPLORER_KEY);
+        else window.localStorage.setItem(EXPLORER_KEY, String(chosen));
+      } catch (error) { /* this visit only */ }
+    }
+    var saved = null;
+    try { saved = window.localStorage.getItem(EXPLORER_KEY); } catch (error) { saved = null; }
+    chosen = Number(saved) || EXPLORER.initial;
+    show(chosen);
+
+    bar.addEventListener("pointerdown", function (e) {
+      if (e.button) return;
+      var from = e.clientX - width;
+      function move(event) { show(event.clientX - from); }
+      function end() {
+        bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", end);
+        bar.removeEventListener("pointercancel", end);
+        keep();
+      }
+      bar.setPointerCapture(e.pointerId);
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", end);
+      bar.addEventListener("pointercancel", end);
+    });
+    bar.addEventListener("dblclick", function () { show(EXPLORER.initial); keep(); });
+    bar.addEventListener("keydown", function (e) {
+      var next = { ArrowLeft: width - EXPLORER.step, ArrowRight: width + EXPLORER.step, Home: EXPLORER.min, End: EXPLORER.max }[e.key];
+      if (next == null) return;
+      show(next); keep(); e.preventDefault();
+    });
+    window.addEventListener("resize", function () { show(chosen); holdReportTabStops(); });
+  }
+
+  /* On a phone the explorer waits behind the Filters button. */
+  function initFiltersButton() {
+    var button = $("#filters-btn");
+    button.addEventListener("click", function () {
+      button.setAttribute("aria-expanded", String(document.body.classList.toggle("filters-open")));
+    });
+  }
+
   /* -------------------------------------------------------------- init */
+  function loadHomeFacets() {
+    runtime.browse({ q: "", mode: "bm25", page: 1, per_page: 1, filters: {} }, "home").then(function (data) {
+      homeFacets = data.facets || {};
+      if (!hasRequest()) { lastFacets = homeFacets; renderTree(); }
+    }).catch(function () { /* the explorer still lists its categories */ });
+  }
+
   function loadSourcesCatalog() {
     runtime.sources()
       .then(function (data) {
@@ -2109,6 +2383,10 @@
     document.addEventListener("click", function () { closeMenu(); });
 
     initTitleBar();
+    initDivider();
+    initFiltersButton();
+    // Moving to the results is not a new page: no history entry for it.
+    $(".skip-link").addEventListener("click", function (e) { e.preventDefault(); focusResults(); });
 
     // Dialog close affordances
     $("#dialog-x").addEventListener("click", closeDialog);
@@ -2151,7 +2429,8 @@
     // Nothing waits on the probe: a query in the address is queued now and
     // runs the moment Anna is online (sources and collections load then too).
     runtime.start().catch(function () {});
-    doSearch();
+    doSearch({ replace: true });
+    window.addEventListener("popstate", onPopState);
     window.addEventListener("beforeunload", runtime.stop);
   }
 

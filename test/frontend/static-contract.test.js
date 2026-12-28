@@ -20,6 +20,7 @@ test("runtime scripts load before app.js in dependency order", () => {
     "evidence.js",
     "demo-search.js",
     "search-runtime.js",
+    "topics.js",
     "app.js",
   ].map((name) => html.indexOf('src="' + name + '"'));
   assert.ok(order.every((position) => position >= 0));

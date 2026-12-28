@@ -21,10 +21,14 @@
   --win-desktop: #008080; /* classic teal desktop */
   --win-selection: #000080;
 
-  --title-h: 20px;
-  --menu-h: 21px;
-  --status-h: 22px;
-  --sidebar-w: 260px;
+  --title-h: 28px;
+  --menu-h: 28px;
+  --status-h: 28px;
+  --sidebar-w: 260px; /* the divider sets it: app.js, initDivider */
+
+  /* The smallest a control may be: 24px meets WCAG 2.2 AA (2.5.8); touch
+     screens raise it at the end of this file. */
+  --control-h: 24px;
 
   --font-ui: "MS Sans Serif", "Tahoma", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Consolas", "Lucida Console", "Courier New", monospace;
@@ -38,8 +42,8 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 
 body {
   font-family: var(--font-ui);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--win-black);
   background: var(--win-desktop);
   -webkit-font-smoothing: none;
@@ -105,7 +109,7 @@ body {
   color: var(--win-highlight);
   font-weight: bold;
 }
-.titlebar-icon { font-size: 12px; line-height: 1; }
+.titlebar-icon { font-size: 14px; line-height: 1; }
 .titlebar-text {
   flex: 1;
   overflow: hidden;
@@ -115,9 +119,9 @@ body {
 }
 .titlebar-controls { display: flex; gap: 2px; }
 .tb-btn {
-  width: 16px; height: 14px;
+  width: 24px; height: 24px; padding: 0;
   display: grid; place-items: center;
-  font-family: var(--font-ui); font-size: 9px; font-weight: bold;
+  font-family: var(--font-ui); font-size: 12px; font-weight: bold;
   color: var(--win-black);
   background: var(--win-bg);
   border: 0;
@@ -171,6 +175,7 @@ body {
 }
 .menu-item {
   display: flex; align-items: center; gap: 8px;
+  min-height: var(--control-h);
   padding: 3px 20px 3px 22px;
   white-space: nowrap;
   cursor: default;
@@ -196,10 +201,11 @@ body {
 .tb-label { color: var(--win-black); padding-left: 2px; }
 
 .field {
-  font-family: var(--font-ui); font-size: 11px; color: var(--win-black);
+  font-family: var(--font-ui); font-size: 13px; color: var(--win-black);
   background: var(--win-highlight);
   border: 0;
-  padding: 3px 4px;
+  min-height: 28px;
+  padding: 3px 6px;
   box-shadow:
     inset -1px -1px 0 var(--win-highlight),
     inset  1px  1px 0 var(--win-shadow-dark),
@@ -211,10 +217,11 @@ body {
 .field:focus { outline: none; }
 
 .combo {
-  font-family: var(--font-ui); font-size: 11px; color: var(--win-black);
+  font-family: var(--font-ui); font-size: 13px; color: var(--win-black);
   background: var(--win-highlight);
   border: 0;
-  padding: 2px 2px;
+  min-height: 28px;
+  padding: 2px 4px;
   box-shadow:
     inset -1px -1px 0 var(--win-highlight),
     inset  1px  1px 0 var(--win-shadow-dark),
@@ -223,8 +230,9 @@ body {
 }
 
 .btn {
-  font-family: var(--font-ui); font-size: 11px; color: var(--win-black);
+  font-family: var(--font-ui); font-size: 13px; color: var(--win-black);
   min-width: 66px;
+  min-height: 28px;
   padding: 4px 10px;
   background: var(--win-bg);
   border: 0;
@@ -255,14 +263,19 @@ body {
   gap: 0;
 }
 .pane { display: flex; flex-direction: column; min-height: 0; }
-.sidebar { width: var(--sidebar-w); min-width: 160px; }
+.sidebar { width: var(--sidebar-w); flex: none; }
 .content { flex: 1; min-width: 0; }
 .splitter {
-  width: 3px;
+  position: relative;
+  flex: none;
+  width: 6px;
   background: var(--win-bg);
   box-shadow: inset 1px 0 0 var(--win-highlight), inset -1px 0 0 var(--win-shadow-light);
   cursor: col-resize;
+  touch-action: none;
 }
+/* Easier to grab than it looks. */
+.splitter::before { content: ""; position: absolute; inset: 0 -4px; }
 .pane-title {
   font-weight: bold;
   padding: 2px 4px;
@@ -291,7 +304,8 @@ body {
 .tree-node {
   display: flex; align-items: center; gap: 5px;
   width: 100%;
-  padding: 1px 4px 1px 18px;
+  min-height: var(--control-h);
+  padding: 1px 4px 1px 14px;
   white-space: nowrap;
   cursor: default;
   /* A <button> so it is keyboard-operable; the Win95 tree look is all ours. */
@@ -301,7 +315,8 @@ body {
   background: transparent;
   border: 0;
 }
-.tree-node .tn-icon { width: 14px; text-align: center; }
+.tree-node .tn-icon { flex: none; width: 18px; text-align: center; }
+.tree-node .tn-label { overflow: hidden; text-overflow: ellipsis; }
 .tree-node .tn-count { margin-left: auto; padding-left: 8px; color: var(--win-text-muted); font-family: var(--font-mono); }
 .tree-node:hover { background: #d7e3ff; }
 .tree-node.active {
@@ -338,7 +353,7 @@ body {
 }
 .rw-title {
   display: flex; align-items: center; gap: 6px;
-  height: 18px; padding: 0 4px;
+  min-height: 22px; padding: 0 4px;
   background: linear-gradient(90deg, var(--win-blue) 0%, var(--win-blue-light) 100%);
   color: var(--win-highlight);
   font-weight: bold;
@@ -346,11 +361,11 @@ body {
 .rw-title .rw-kind {
   margin-left: auto;
   font-family: var(--font-mono); font-weight: normal;
-  font-size: 10px; text-transform: uppercase; letter-spacing: .5px;
+  font-size: 12px; text-transform: uppercase; letter-spacing: .5px;
   color: #cfe0ff;
 }
 .rw-title .rw-flag {
-  font-family: var(--font-mono); font-weight: normal; font-size: 10px;
+  font-family: var(--font-mono); font-weight: normal; font-size: 12px;
   color: #cfe0ff; padding-left: 6px;
 }
 .rw-body {
@@ -365,27 +380,44 @@ body {
     inset  2px  2px 0 var(--win-shadow-light);
   user-select: text;
 }
-.rw-heading { font-weight: bold; font-size: 12px; margin-bottom: 2px; }
+.rw-heading { font-weight: bold; font-size: 14px; margin-bottom: 2px; }
 /* "Showing results for …": the correction a live search made, and the way back. */
-.spelling-notice { margin: 0 0 8px; padding: 4px 6px; font-size: 12px; background: #ffffe1; border: 1px solid #808080; }
+.spelling-notice { margin: 0 0 8px; padding: 4px 6px; font-size: 14px; background: #ffffe1; border: 1px solid #808080; }
 .spelling-notice b i { font-weight: bold; }
 .rw-meta { color: var(--win-text-muted); margin-bottom: 5px; }
 .rw-meta .rw-score { font-family: var(--font-mono); }
+/* Lines longer than this are hard to follow back to their start. */
+.rw-snippet, .ans-text, .rw-body > p { max-width: 110ch; }
+.rw-heading a.link { display: inline-block; padding: 2px 0; }
 .rw-snippet { margin-bottom: 6px; }
 .rw-snippet em { font-style: normal; font-weight: bold; background: #fff1a8; }
 .rw-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .rw-tag {
-  font-family: var(--font-mono); font-size: 10px;
+  font-family: var(--font-mono); font-size: 12px;
   padding: 0 4px;
   background: var(--win-bg);
   box-shadow: inset -1px -1px 0 var(--win-shadow-light), inset 1px 1px 0 var(--win-highlight);
 }
 .rw-actions { display: flex; gap: 12px; }
+.rw-actions a.link { display: inline-flex; align-items: center; min-height: var(--control-h); }
 a.link { color: var(--win-blue); text-decoration: underline; cursor: pointer; }
 a.link:hover { color: var(--win-blue-light); }
 
 /* AI answer specifics */
-.ans-text { user-select: text; }
+.ans-text { user-select: text; line-height: 1.5; }
+/* The report arrives after the results below it, so every state it can arrive
+   in is the height of this one: three lines and a row of controls. */
+.is-collapsed .ans-text {
+  height: calc(var(--report-lines, 3) * 1.5em);
+  overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--report-lines, 3);
+}
+.report-foot { display: flex; align-items: center; gap: 10px; min-height: var(--control-h); margin-top: 6px; }
+.report-foot .btn { flex: none; }
+.report-foot .grounding-note { flex: 1; min-width: 0; margin: 0; padding: 0; }
+.is-collapsed .report-foot { height: var(--control-h); }
+.is-collapsed .grounding-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-collapsed .ans-cites { display: none; }
 .ans-text sup { color: var(--win-blue); font-weight: bold; font-family: var(--font-mono); }
 .ans-cites { margin-top: 8px; border-top: 1px solid var(--win-shadow-light); padding-top: 6px; }
 .ans-cite { margin: 2px 0; }
@@ -394,11 +426,11 @@ a.link:hover { color: var(--win-blue-light); }
 
 /* Welcome / empty states */
 .welcome-body { padding: 14px 16px; user-select: text; }
-.welcome-body h2 { font-size: 14px; margin: 0 0 8px; }
+.welcome-body h2 { font-size: 16px; margin: 0 0 8px; }
 .welcome-body p { margin: 0 0 10px; }
 .example-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .example {
-  padding: 3px 8px; background: var(--win-bg); cursor: default;
+  min-height: 28px; padding: 3px 10px; background: var(--win-bg); cursor: default;
   font: inherit; color: inherit; border: 0;
   box-shadow:
     inset -1px -1px 0 var(--win-shadow-dark), inset 1px 1px 0 var(--win-highlight),
@@ -422,13 +454,14 @@ a.link:hover { color: var(--win-blue-light); }
 }
 .status-cell {
   display: flex; align-items: center; gap: 5px;
-  padding: 1px 7px;
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  padding: 1px 7px; min-width: 0;
+  overflow: hidden; white-space: nowrap;
   box-shadow:
     inset -1px -1px 0 var(--win-highlight),
     inset  1px  1px 0 var(--win-shadow-light);
 }
 .status-grow { flex: 1; }
+#conn-text { overflow: hidden; text-overflow: ellipsis; }
 .led {
   width: 8px; height: 8px; flex: none;
   border-radius: 1px;
@@ -446,7 +479,7 @@ a.link:hover { color: var(--win-blue-light); }
   display: grid; place-items: center;
 }
 .dialog {
-  min-width: 340px; max-width: min(90%, 720px);
+  min-width: min(340px, calc(100vw - 16px)); max-width: min(92vw, 720px);
   background: var(--win-bg);
   padding: 3px;
   box-shadow:
@@ -499,18 +532,13 @@ a.link:hover { color: var(--win-blue-light); }
     inset  2px  2px 0 var(--win-face-light);
 }
 
-@media (max-width: 720px) {
-  .sidebar { width: 180px; min-width: 120px; }
-  .titlebar-text { font-size: 10px; }
-}
-
 .runtime-badge {
   display: inline-block;
   margin-left: 6px;
   padding: 1px 5px;
   border: 1px solid var(--win-shadow);
   background: var(--win-highlight);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -522,6 +550,7 @@ a.link:hover { color: var(--win-blue-light); }
 .runtime-badge.is-connecting { color: #404040; background: #e8e8e8; }
 .status-action {
   margin-left: 6px;
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: #000080;
@@ -621,7 +650,8 @@ a.link:hover { color: var(--win-blue-light); }
 .active-filters .af-label { font-weight: bold; padding-right: 2px; }
 .chip {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 1px 6px;
+  min-height: var(--control-h);
+  padding: 1px 8px;
   font: inherit; color: var(--win-black);
   background: var(--win-bg);
   border: 0;
@@ -639,21 +669,8 @@ a.link:hover { color: var(--win-blue-light); }
     inset  2px  2px 0 var(--win-shadow-light),
     inset -2px -2px 0 var(--win-face-light);
 }
-.chip .chip-x { font-family: var(--font-mono); font-size: 9px; color: var(--win-shadow-dark); }
+.chip .chip-x { font-family: var(--font-mono); font-size: 12px; color: var(--win-shadow-dark); }
 .chip-clear { font-weight: bold; }
-
-/* --------------------------------------------------------------------------
-   Narrow viewports: the two-pane IDE becomes one column. The explorer keeps
-   its own scroll so the results are never pushed off the bottom.
-   -------------------------------------------------------------------------- */
-@media (max-width: 620px) {
-  .main { flex-direction: column; }
-  .sidebar { width: auto; min-width: 0; max-height: 34vh; }
-  .splitter { width: auto; height: 3px; cursor: row-resize; }
-  .toolbar { flex-wrap: wrap; }
-  .toolbar-search { flex: 1 0 100%; }
-  .menubar { overflow-x: auto; }
-}
 
 /* Evidence remains part of the desktop workbench, with readable source text. */
 .research-tools {
@@ -661,12 +678,13 @@ a.link:hover { color: var(--win-blue-light); }
   padding: 10px; margin-bottom: 8px; background: #e8efed; border: 1px solid #718b85;
 }
 .research-tools[hidden] { display: none; }
-.retrieval-status { display: block; margin-top: 4px; color: #344d46; font-size: 11px; }
+.retrieval-status { display: block; margin-top: 4px; color: #344d46; font-size: 13px; }
 .research-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .retrieval-detail { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 7px; }
+.retrieval-detail summary { padding: 3px 0; }
 .retrieval-detail summary, .evidence-source summary { cursor: pointer; }
-.retrieval-detail p { margin: 6px 0; font-size: 11px; color: #3a4945; }
-.grounding-note { font-size: 11px; color: #4a5b55; padding: 8px 0; margin: 6px 0 0; }
+.retrieval-detail p { margin: 6px 0; font-size: 13px; color: #3a4945; }
+.grounding-note { font-size: 13px; color: #4a5b55; padding: 8px 0; margin: 6px 0 0; }
 .citation-jump { display: inline-block; color: #084b48; font-weight: bold; padding: 0 3px; }
 .evidence-source { border: 1px solid #bac9c3; margin-top: 6px; background: #f6f9f7; }
 .evidence-source summary { padding: 9px; font-weight: bold; line-height: 1.5; }
@@ -674,7 +692,7 @@ a.link:hover { color: var(--win-blue-light); }
 .evidence-body { padding: 10px 12px; }
 .evidence-quote { margin: 0 0 8px; padding: 7px 12px; border-left: 3px solid #45796c;
   white-space: pre-wrap; line-height: 1.65; overflow-wrap: anywhere; }
-.evidence-meta { font-size: 10px; color: #4a5b55; margin-bottom: 12px; overflow-wrap: anywhere; }
+.evidence-meta { font-size: 12px; color: #4a5b55; margin-bottom: 12px; overflow-wrap: anywhere; }
 .evidence-source summary:focus-visible, .retrieval-detail summary:focus-visible {
   outline: 2px solid #0b5d63; outline-offset: 2px;
 }
@@ -682,7 +700,7 @@ a.link:hover { color: var(--win-blue-light); }
 .verify-result { margin-top: 8px; max-height: 50vh; overflow: auto; }
 .verify-result p { margin: 6px 0; }
 .status-warn { color: #704000; font-weight: bold; }
-.verify-table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 11px; }
+.verify-table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 13px; }
 .verify-table th, .verify-table td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--win-shadow-light); }
 .verify-table th { background: var(--win-bg); }
 .verify-table td { overflow-wrap: anywhere; }
@@ -700,22 +718,22 @@ a.link:hover { color: var(--win-blue-light); }
 /* --------------------------------------------------------------------------
    Document details, comparison, collections, diagnostics
    -------------------------------------------------------------------------- */
-.btn-small { padding: 1px 7px; min-width: 0; font-size: 11px; }
-.btn-small:active { padding: 2px 6px 0 8px; }
+.btn-small { padding: 1px 8px; min-width: 0; min-height: var(--control-h); font-size: 13px; }
+.btn-small:active { padding: 2px 7px 0 9px; }
 .btn[aria-disabled="true"] { color: var(--win-shadow-light); }
 .rw-actions { flex-wrap: wrap; align-items: center; row-gap: 6px; }
 .compare-tray .tray-hint { color: var(--win-shadow-dark); padding: 0 4px; }
 .compare-tray #compare-run { margin-left: auto; }
 .muted { color: var(--win-text-muted); }
 .error-reason { color: #6a0000; }
-.provenance { font-size: 11px; color: #344d46; margin: 0 0 8px; }
+.provenance { font-size: 13px; color: #344d46; margin: 0 0 8px; }
 .dialog-body { max-height: min(76vh, 760px); overflow: auto; }
 .dialog.dialog-wide { width: min(92vw, 720px); }
-.detail-table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 11px; }
+.detail-table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 13px; }
 .detail-table th, .detail-table td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid #d0d0d0; }
 .detail-table th { width: 32%; color: var(--win-shadow-dark); font-weight: normal; }
 .detail-table td { overflow-wrap: anywhere; }
-.compare-table { border-collapse: collapse; width: 100%; font-size: 11px; margin: 6px 0 10px; table-layout: fixed; }
+.compare-table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0 10px; table-layout: fixed; }
 .compare-table th, .compare-table td { text-align: left; vertical-align: top; padding: 4px 6px; border: 1px solid #c8c8c8; overflow-wrap: anywhere; }
 .compare-table thead th, .compare-table tbody th { background: var(--win-bg); }
 .compare-table tbody th { width: 22%; font-weight: normal; }
@@ -724,7 +742,7 @@ a.link:hover { color: var(--win-blue-light); }
 .related-list, .bookmark-list { margin: 6px 0 0; padding-left: 18px; }
 .related-list li, .bookmark-list li { margin: 4px 0; line-height: 1.5; }
 .link-button {
-  border: 0; padding: 0; background: transparent; font: inherit; text-align: left;
+  border: 0; padding: 0; min-height: var(--control-h); background: transparent; font: inherit; text-align: left;
   color: var(--win-blue); text-decoration: underline; cursor: pointer;
 }
 .link-button:hover { color: var(--win-blue-light); }
@@ -735,7 +753,7 @@ a.link:hover { color: var(--win-blue-light); }
 .cite-section code { font-family: var(--font-mono); }
 .cite-block {
   margin: 6px 0; padding: 6px 8px; max-height: 240px; overflow: auto;
-  font-family: var(--font-mono); font-size: 10.5px; line-height: 1.45;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.45;
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
   background: var(--win-highlight);
   box-shadow:
@@ -745,9 +763,84 @@ a.link:hover { color: var(--win-blue-light); }
     inset  2px  2px 0 var(--win-shadow-light);
 }
 .cite-text { margin: 4px 0 6px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
-.year-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 4px 2px 18px; }
-.year-field { width: 52px; padding: 1px 3px; }
+.year-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 4px 2px 14px; }
+.year-field { width: 50px; min-height: var(--control-h); padding: 1px 4px; }
 .dialog-row label { min-width: 40px; }
 /* "_" in the title bar folds the explorer away; the results take the width. */
 body.explorer-hidden .sidebar,
 body.explorer-hidden .splitter { display: none; }
+
+/* --------------------------------------------------------------------------
+   Touch screens: controls a finger can hit
+   -------------------------------------------------------------------------- */
+@media (pointer: coarse), (max-width: 620px) {
+  :root { --control-h: 40px; --menu-h: 40px; }
+  .btn, .combo, .field, .example { min-height: 40px; }
+  /* iPhones zoom the page in when a smaller field takes focus. */
+  .field, .combo { font-size: 16px; }
+  .menu { padding: 0 12px; }
+  .year-field { width: 64px; }
+  .retrieval-detail summary { padding: 10px 0; }
+}
+
+/* --------------------------------------------------------------------------
+   Phones: one column, results first. The explorer waits behind Filters, and
+   keeps its own scroll so the results are never pushed off the bottom.
+   -------------------------------------------------------------------------- */
+#filters-btn { display: none; }
+@supports (height: 100dvh) {
+  html, body { height: 100dvh; } /* not under the browser's own toolbar */
+}
+@media (max-width: 620px) {
+  :root { --report-lines: 4; }
+  .main { flex-direction: column; }
+  .splitter, .tb-btn[data-tb="explorer"], #toolbar-live-btn, #status-engine,
+  .wide-only, .toolbar .tb-label { display: none; }
+  .sidebar { display: none; width: auto; max-height: 45vh; }
+  body.filters-open .sidebar { display: flex; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar-search { flex: 1 0 100%; }
+  .toolbar-search .field { min-width: 0; }
+  #filters-btn { display: inline-block; flex: none; }
+  #filters-btn[aria-expanded="true"] {
+    box-shadow:
+      inset  1px  1px 0 var(--win-shadow-dark),
+      inset -1px -1px 0 var(--win-highlight),
+      inset  2px  2px 0 var(--win-shadow-light),
+      inset -2px -2px 0 var(--win-face-light);
+  }
+  .toolbar .combo { flex: 1; min-width: 0; }
+  .menubar { overflow-x: auto; }
+  .research-tools { padding: 6px; }
+  .research-actions .btn { min-width: 0; padding: 4px 6px; white-space: nowrap; }
+  .dialog { width: calc(100vw - 16px); max-width: none; }
+  .dialog-body { max-height: calc(100vh - 60px); }
+}
+
+/* --------------------------------------------------------------------------
+   Paper: the results (or the open dialog) and nothing of the window
+   -------------------------------------------------------------------------- */
+#print-header { display: none; }
+@media print {
+  html, body, .app-window, .main, .content, .content-scroll,
+  .dialog-overlay, .dialog, .dialog-body, .cite-block, .verify-result {
+    display: block; position: static; height: auto; max-height: none; width: auto; max-width: none;
+    overflow: visible; padding: 0; background: #fff; box-shadow: none;
+  }
+  .titlebar, .menubar, .toolbar, .sidebar, .splitter, .statusbar, .pane-title, .menu-popup, .skip-link,
+  .pager, .research-tools, .active-filters, .runtime-notice, .rw-actions, .report-foot .btn,
+  .retrieval-detail, .dialog-actions, .dialog-row { display: none; }
+  body.dialog-open .app-window { display: none; }
+  #print-header { display: block; margin-bottom: 10px; font-weight: bold; }
+  .result-window, .rw-body, .rw-title { background: #fff; color: #000; box-shadow: none; }
+  .result-window { margin-bottom: 8px; padding: 6px 0 0; border-top: 1px solid #808080; break-inside: avoid; }
+  #summary { break-inside: auto; }
+  .rw-title .rw-kind, .rw-title .rw-flag { color: #404040; }
+  .rw-heading a.link { display: inline; }
+  .rw-heading a.link::after { content: " " attr(href); font-weight: normal; font-size: 12px; overflow-wrap: anywhere; }
+  /* The whole report, however much of it was open on screen. */
+  .is-collapsed .ans-text { display: block; height: auto; overflow: visible; }
+  .is-collapsed .report-foot { height: auto; }
+  .is-collapsed .grounding-note { white-space: normal; }
+  .is-collapsed .ans-cites { display: block; }
+}
