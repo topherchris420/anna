@@ -10,7 +10,7 @@ Anna is part of [Vers3Dynamics](https://vers3dynamics.com)'s R.A.I.N. (Recursive
 
 [Architecture and backend options](docs/ARCHITECTURE.md) · [CC0-1.0](LICENSE) · Python 3.10+
 
-[**See how it works**](#how-it-works-in-1-min) · [Watch the film](#watch-the-wandering-footnote)
+[**Start with the workbench**](#the-static-workbench) · [See how it works](#how-it-works-in-1-min) · [Watch the film](#watch-the-wandering-footnote) · [Local setup](#quickstart)
 
 ![The Anna workbench answering "safe control with control barrier functions" from 312 real arXiv records: topic facets in the Workspace Explorer, a source report quoting the exact matching sentences with numbered citations, and ranked papers with their matched terms highlighted](docs/screenshot.png)
 
@@ -20,7 +20,7 @@ Anna is part of [Vers3Dynamics](https://vers3dynamics.com)'s R.A.I.N. (Recursive
 
 <a id="watch-the-wandering-footnote"></a>
 
-### Watch *Follow the Footnote*
+## Watch *Follow the Footnote*
 
 [![Play Follow the Footnote, a 15-second animated chase from a printed page to Anna’s verification result](docs/film/poster.jpg)](https://raw.githubusercontent.com/topherchris420/anna/main/docs/film/Anna-The-Wandering-Footnote.mp4?cut=chase)
 
