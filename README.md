@@ -1,3 +1,5 @@
+<div align="center">
+
 # Anna · R.A.I.N. DataMatrix Engine
 
 **Ask an engineering question and follow the answer back to its sources.**
@@ -8,6 +10,14 @@ Anna is part of [Vers3Dynamics](https://vers3dynamics.com)'s R.A.I.N. (Recursive
 
 [Architecture and backend options](docs/ARCHITECTURE.md) · [CC0-1.0](LICENSE) · Python 3.10+
 
+[**See how it works**](#how-it-works-in-1-min) · [Watch the film](#watch-the-wandering-footnote)
+
+![The Anna workbench answering "safe control with control barrier functions" from 312 real arXiv records: topic facets in the Workspace Explorer, a source report quoting the exact matching sentences with numbered citations, and ranked papers with their matched terms highlighted](docs/screenshot.png)
+
+<sub>Workbench capture with 312 arXiv records and traceable citations.</sub>
+
+</div>
+
 <a id="watch-the-wandering-footnote"></a>
 
 ### Watch *Follow the Footnote*
@@ -15,8 +25,6 @@ Anna is part of [Vers3Dynamics](https://vers3dynamics.com)'s R.A.I.N. (Recursive
 [![Play Follow the Footnote, a 15-second animated chase from a printed page to Anna’s verification result](docs/film/poster.jpg)](https://raw.githubusercontent.com/topherchris420/anna/main/docs/film/Anna-The-Wandering-Footnote.mp4?cut=chase)
 
 [Watch the 15-second film](https://raw.githubusercontent.com/topherchris420/anna/main/docs/film/Anna-The-Wandering-Footnote.mp4?cut=chase) · A footnote slips into the wrong manual. Watch Anna flag the misplaced citation.
-
-![The Anna workbench answering "safe control with control barrier functions" from 312 real arXiv records: topic facets in the Workspace Explorer, a source report quoting the exact matching sentences with numbered citations, and ranked papers with their matched terms highlighted](docs/screenshot.png)
 
 ## How it works, in 1 min
 
