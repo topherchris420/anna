@@ -114,6 +114,19 @@ test("uncited summaries never render answer text", () => {
   );
 });
 
+test("collapsed reports show the full grounding note without hover", () => {
+  assert.match(app, /Source accuracy and completeness still require review\./);
+  assert.match(app, /factual support is not verified\. Inspect the sources\./);
+  assert.match(app, /if \(data\.fallback_reason\) note \+= " Model output unavailable or citation checks failed; showing source excerpts\."/);
+  assert.match(app, /<p class="grounding-note"[^>]*>' \+ esc\(note\) \+ "<\/p>"/);
+
+  const rules = css.match(/\.(?:report-foot|grounding-note)\s*\{[^}]*\}/g).join("\n");
+  assert.match(rules, /\.report-foot\s*\{[^}]*min-height:/);
+  assert.match(rules, /\.report-foot\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.doesNotMatch(rules, /[;{]\s*(?:height:(?!\s*auto)|max-height:(?!\s*none))/);
+  assert.doesNotMatch(rules, /nowrap|ellipsis|line-clamp|overflow:\s*(?:hidden|clip)|display:\s*none/);
+});
+
 test("provider changes and returning to Live refresh sources and collections", () => {
   assert.match(
     app,
