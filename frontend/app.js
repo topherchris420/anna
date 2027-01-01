@@ -901,9 +901,8 @@
     }).catch(function (error) { announce("Export failed. " + error.message); });
   }
 
-  /* The report arrives after the results it sits above. Loading, collapsed
-     and failed states are all one height (.is-collapsed), so nothing below
-     moves under the reader's pointer; it grows only when asked to. */
+  /* Reserve space above the results while the report loads. The grounding
+     note sits outside the clamped answer so it can wrap in full. */
   function reportWindow(title, kind, answer, foot, cites) {
     return '<div class="rw-title"><span>' + title + "</span>" +
       (kind ? '<span class="rw-kind">' + esc(kind) + "</span>" : "") + "</div>" +
@@ -981,7 +980,7 @@
       if (data.fallback_reason) note += " Model output unavailable or citation checks failed; showing source excerpts.";
       box.innerHTML = reportWindow("Source report", label, ans,
         (cites ? '<button type="button" class="btn btn-small" data-report-toggle="' + data.citations.length + '" aria-controls="report-sources"></button>' : "") +
-        (note ? '<p class="grounding-note" title="' + esc(note) + '">' + esc(note) + "</p>" : ""), cites);
+        (note ? '<p class="grounding-note">' + esc(note) + "</p>" : ""), cites);
       setReportOpen(false);
       var toggle = box.querySelector("[data-report-toggle]");
       if (toggle) toggle.addEventListener("click", function () { setReportOpen(box.classList.contains("is-collapsed")); });
